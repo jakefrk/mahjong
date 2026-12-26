@@ -1,27 +1,22 @@
 (function () {
   const E = window.Engine, F = window.Faces, $ = id => document.getElementById(id);
-  const KEY = 'mahjong-v1', calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const SIZES = {
-    s: ['Relaxed', 'Big tiles, and you can never get stuck'],
-    m: ['Classic', 'A few more tiles to think about'],
-    l: ['Challenge', 'Tall stacks and smaller tiles'],
-  };
-  const TABLES = { jade: 'Jade', blue: 'Blue', plum: 'Plum', clay: 'Clay' };
+  const KEY = 'mahjong-v2', calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   // ---- saved state ----
-  let S = { size: 's', table: 'jade', sound: true, shade: true, wins: 0, welcomed: false, games: {} };
+  let S = { sound: true, game: null };
   try { S = Object.assign(S, JSON.parse(localStorage.getItem(KEY))); } catch (e) { /* first visit */ }
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* storage full or off */ } };
 
   let G, nb, els = [], sel = null, streak = 0;
+  let moveId = 0, tip = null;   // tip: advice about the latest move
 
   function startLevel(level) {
-    const b = E.newBoard(S.size, level);
-    S.games[S.size] = { level, name: b.name, tiles: b.tiles, past: [] };
+    const b = E.newBoard(level);
+    S.game = { level, tiles: b.tiles, past: [] };
     open(true);
   }
   function open(deal) {
-    G = S.games[S.size];
+    G = S.game;
     if (!G) return startLevel(1);
     render(deal);
     save();
@@ -34,6 +29,7 @@
   function render(deal) {
     nb = E.neighbours(G.tiles);
     sel = null;
+    clearTip();
     $('board').innerHTML = '';
     els = G.tiles.map((t, i) => {
       const b = document.createElement('button');
@@ -74,31 +70,16 @@
       els[i].classList.toggle('sel', i === sel);
       els[i].setAttribute('aria-label', F.name(t.f) + (free ? '' : ', blocked'));
     });
-    const n = alive.filter(Boolean).length;
-    $('title').textContent = 'Board ' + G.level;
-    $('shape').textContent = G.name;
-    $('left').textContent = n + ' tiles left';
     $('undo').disabled = !G.past.length;
-    document.documentElement.dataset.table = S.table;
-    document.body.classList.toggle('shade', S.shade);
-    document.querySelector('meta[name=theme-color]').content = getComputedStyle(document.documentElement).getPropertyValue('--felt-deep').trim();
   }
   const clearHint = () => els.forEach(e => e.classList.remove('hinted'));
-  let toastTimer;
-  function toast(msg) {
-    $('toast').textContent = msg;
-    $('toast').classList.add('show');
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => $('toast').classList.remove('show'), 2400);
-  }
-
   // ---- playing ----
   function tap(i) {
     const alive = G.tiles.map(t => t.on);
     if (!alive[i]) return;
+    if (tip) { clearHint(); clearTip(); }
     if (!E.isFree(nb, alive, i)) {
       els[i].classList.remove('no'); void els[i].offsetWidth; els[i].classList.add('no');
-      toast(nb[i].up.some(j => alive[j]) ? 'There’s a tile on top of that one' : 'That one is blocked on both sides');
       return sound('no');
     }
     if (sel === i) { sel = null; sound('tap'); return refresh(); }
@@ -109,6 +90,8 @@
     const a = sel;
     sel = null;
     clearHint();
+    clearTip();
+    askCoach([a, i]);
     fly(a, i);
     G.tiles[a].on = G.tiles[i].on = false;
     G.past.push([a, i]);
@@ -119,18 +102,52 @@
     save();
     checkStuck();
   }
+  const stuck = () => G.tiles.some(t => t.on) && !E.freePairs(G.tiles, nb, G.tiles.map(t => t.on)).length;
   function checkStuck() {
-    if (E.freePairs(G.tiles, nb, G.tiles.map(t => t.on)).length) return;
+    if (!stuck()) return;
     $('stuck-undo').hidden = !G.past.length;
-    setTimeout(() => show('dlg-stuck'), 500);
+    $('stuck-tip').innerHTML = '';
+    setTimeout(() => stuck() && show('dlg-stuck'), 500);
   }
+
+  // ---- coaching ----
+  let coach = null;
+  try {
+    coach = new Worker('coach.js');
+    coach.onmessage = e => { if (e.data.tip && e.data.id === moveId) showTip(e.data.tip); };
+  } catch (e) { /* the game is fine without it */ }
+  function askCoach(pair) {
+    if (coach) coach.postMessage({ id: moveId, tiles: G.tiles, pair });
+  }
+  function clearTip() {
+    moveId++;
+    tip = null;
+    $('tip').hidden = true;
+  }
+  function showTip(t) {
+    tip = t;
+    const html = window.tipHTML(t, G.tiles[t.better[0]].f);
+    if (stuck()) { $('stuck-tip').innerHTML = html; return; }
+    // Sit on the half of the screen away from the tiles being talked about.
+    const mid = t.better.reduce((s, i) => s + G.tiles[i].y, 0) / 2, ys = G.tiles.map(q => q.y);
+    $('tip').className = mid > (Math.min(...ys) + Math.max(...ys)) / 2 ? 'top' : 'bottom';
+    $('tip').innerHTML = html + '<button>Undo · Cofnij</button>';
+    $('tip').querySelector('button').onclick = e => { e.stopPropagation(); undo(); };
+    $('tip').hidden = false;
+    clearHint();
+    t.better.forEach(i => els[i].classList.add('hinted'));
+  }
+  $('tip').onclick = () => { clearHint(); clearTip(); };
+
   function undo() {
-    const last = G.past.pop();
+    const last = G.past.pop(), better = tip && tip.better;
     if (!last) return;
     clearHint();
+    clearTip();
     streak = 0;
     if (last.length === 2) { last.forEach(i => { G.tiles[i].on = true; }); sel = null; refresh(); }
     else { G.tiles = last[0]; render(false); }
+    if (better) better.forEach(i => els[i].classList.add('hinted'));
     sound('tap');
     save();
     checkStuck();
@@ -139,6 +156,7 @@
     const h = E.hint(G.tiles);
     if (!h) return checkStuck();
     clearHint();
+    clearTip();
     sel = null;
     refresh();
     h.pair.forEach(i => els[i].classList.add('hinted'));
@@ -146,17 +164,13 @@
   }
   function shuffle() {
     G.past.push([G.tiles]);
-    G.tiles = E.reshuffle(S.size, G.level, G.tiles, Math.random);
+    G.tiles = E.reshuffle(G.level, G.tiles, Math.random);
     render(true);
     sound('shuffle');
     save();
   }
   function win() {
-    S.wins++;
-    const level = G.level, name = G.name;
     $('win-tiles').innerHTML = ['f1', 'gR', 'f3'].map(tileHTML).join('');
-    $('win-title').textContent = ['Beautifully done!', 'Lovely!', 'Wonderful!', 'You did it!', 'Well played!'][S.wins % 5];
-    $('win-text').textContent = `You cleared board ${level}, ${name}. That makes ${S.wins} ${S.wins === 1 ? 'board' : 'boards'} finished.`;
     save(); // an empty board on reload simply moves on to the next level
     setTimeout(() => { sound('win'); petals(); }, 350);
     setTimeout(() => show('dlg-win'), calm ? 400 : 1300);
@@ -220,60 +234,20 @@
   // ---- menus ----
   const show = id => { if (!document.querySelector('dialog[open]')) { $(id).showModal(); $(id).scrollTop = 0; } };
   const closeAll = () => document.querySelectorAll('dialog[open]').forEach(d => d.close());
-  function sync() {
-    document.querySelectorAll('[data-sizes] button').forEach(b => b.setAttribute('aria-pressed', b.dataset.size === S.size));
-    document.querySelectorAll('#tables button').forEach(b => b.setAttribute('aria-pressed', b.dataset.table === S.table));
-    $('opt-sound').checked = S.sound;
-    $('opt-shade').checked = S.shade;
-    $('wins').textContent = S.wins ? `Boards finished: ${S.wins}` : '';
-  }
-  document.querySelectorAll('[data-sizes]').forEach(box => Object.entries(SIZES).forEach(([k, [name, text]]) => {
-    const b = document.createElement('button');
-    b.dataset.size = k;
-    b.innerHTML = `${name}<span>${text}</span>`;
-    b.onclick = () => {
-      if (S.size !== k) { S.size = k; sync(); open(true); }
-      if (box.closest('#dlg-menu')) closeAll();
-    };
-    box.append(b);
-  }));
-  Object.entries(TABLES).forEach(([k, name]) => {
-    const b = document.createElement('button');
-    b.dataset.table = k;
-    b.textContent = name;
-    b.onclick = () => { S.table = k; save(); sync(); refresh(); };
-    $('tables').append(b);
-  });
-  function help(first) {
-    closeAll();
-    $('pick-size').hidden = !first;
-    show('dlg-help');
-  }
-  $('demo-match').innerHTML = ['b3', 'b3'].map(tileHTML).join('');
-  $('demo-flowers').innerHTML = ['f1', 'f3', 's2', 's4'].map(tileHTML).join('');
   $('undo').onclick = undo;
   $('hint').onclick = hint;
-  $('shuffle').onclick = shuffle;
-  $('menu').onclick = () => { sync(); show('dlg-menu'); };
+  $('shuffle').onclick = () => { closeAll(); shuffle(); };
+  $('back').onclick = closeAll;
+  $('menu').onclick = () => { $('opt-sound').checked = S.sound; show('dlg-menu'); };
   $('new').onclick = () => { closeAll(); startLevel(G.level + 1); sound('shuffle'); };
-  $('restart').onclick = () => { closeAll(); startLevel(G.level); sound('shuffle'); };
-  $('help').onclick = () => help(false);
-  $('install-skip').onclick = () => help(true);
   $('opt-sound').onchange = e => { S.sound = e.target.checked; save(); sound('match'); };
-  $('opt-shade').onchange = e => { S.shade = e.target.checked; save(); refresh(); };
   $('stuck-shuffle').onclick = () => { closeAll(); shuffle(); };
   $('stuck-undo').onclick = () => { closeAll(); undo(); };
   $('next').onclick = () => { closeAll(); startLevel(G.level + 1); sound('shuffle'); };
-  document.querySelectorAll('[data-close]').forEach(b => { b.onclick = closeAll; });
   $('dlg-stuck').oncancel = $('dlg-win').oncancel = e => e.preventDefault();
-  $('dlg-help').onclose = () => { S.welcomed = true; save(); };
 
   new ResizeObserver(() => G && layout()).observe($('board'));
-  sync();
   open(true);
-  // Safari and the Home Screen app keep separate saves, so suggest installing before the first game.
-  const inSafari = /iPhone|iPad/.test(navigator.userAgent) && !navigator.standalone;
-  if (!S.welcomed) inSafari ? show('dlg-install') : help(true);
 
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');
 })();

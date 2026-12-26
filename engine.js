@@ -22,61 +22,38 @@
   }
 
   // Bottom-layer outlines. Rows are centred, so odd/even rows interlock.
-  const SHAPES = {
-    s: {
-      'Lantern': 'XX/XXXX/XXXXXX/XXXXXX/XXXX/XX',
-      'Butterfly': 'XX..XX/XXXXXX/XXXX/XXXX/XXXXXX/XX..XX',
-      'Hourglass': 'XXXXXX/XXXX/XXX/XXX/XXXX/XXXXXX',
-      'Garden Gate': 'XXXXXX/XXXXXX/XX..XX/XX..XX/XX..XX',
-      'Fan': 'XXXXXX/XXXXXX/XXXXX/XXXX/XXX/XX',
-      'Pagoda': 'XX/XXXX/XXX/XXXXX/XXXX/XXXXXX',
-      'Bridge': 'XXXX/XXXXXX/XXXXXX/XX..XX/XX..XX',
-      'Full Moon': 'XXX/XXXXX/XXXXXX/XXXXX/XXX',
-      'Bell': 'XX/XXXX/XXXX/XXXXX/XXXXXX/XX',
-      'Tea Table': 'XXXXXX/XXXXXX/XXXX/XXXXXX/XXXXXX',
-      'Lotus': 'X.XX.X/XXXXXX/XXXXXX/XXXX/XX',
-      'Blossom': 'XX.XX/XXXXX/XXX/XXXXX/XX.XX',
-    },
-    m: {
-      'Lantern': 'XXX/XXXXX/XXXXXXX/XXXXXXX/XXXXXXX/XXXXX/XXX',
-      'Butterfly': 'XX...XX/XXX.XXX/XXXXXXX/XXXXX/XXXXXXX/XXX.XXX/XX...XX',
-      'Hourglass': 'XXXXXXX/XXXXXX/XXXX/XXX/XXXX/XXXXXX/XXXXXXX',
-      'Garden Gate': 'XXXXXXX/XXXXXXX/XXXXXXX/XX...XX/XX...XX/XXX.XXX/XXX.XXX',
-      'Fan': 'XXXXX/XXXXXXX/XXXXXXX/XXXXXX/XXXXX/XXXX/XXX',
-      'Pagoda': 'XXX/XXXXX/XXXX/XXXXXX/XXXXX/XXXXXXX/XXXXXXX',
-      'Bridge': 'XXXXX/XXXXXXX/XXXXXXX/XXXXXXX/XX.X.XX/XX.X.XX/XX.X.XX',
-      'Full Moon': 'XXX/XXXXXX/XXXXXXX/XXXXXXX/XXXXXXX/XXXXXX/XXX',
-      'Bell': 'XXX/XXXX/XXXXX/XXXXX/XXXXXX/XXXXXXX/XXXXXXX/XX',
-      'Tea Table': 'XXXXXXX/XXXXXXX/XXXXX/XXXXX/XXXXX/XXXXXXX/XXXXXXX',
-      'Lotus': 'X.XXX.X/XXXXXXX/XXXXXXX/XXXXXXX/XXXXX/XXXX/XXX',
-      'Blossom': 'XXX.XXX/XXXXXXX/XXXXX/XXXX/XXXXX/XXXXXXX/XXX.XXX',
-      'Dragon Boat': 'XX...XX/XXX.XXX/XXXXXXX/XXXXXXX/XXXXXXX/XXXXXX/XXXXX',
-      'Courtyard': 'XXXXXXX/XXXXXXX/XXX.XXX/XX...XX/XXX.XXX/XXXXXXX/XXXXXXX',
-    },
-    l: {
-      'Lantern': 'XXXX/XXXXXX/XXXXXXXX/XXXXXXXX/XXXXXXXX/XXXXXXXX/XXXXXX/XXXX',
-      'Butterfly': 'XXX..XXX/XXXXXXXX/XXXXXXXX/XXXXXX/XXXXXX/XXXXXXXX/XXXXXXXX/XXX..XXX',
-      'Hourglass': 'XXXXXXXX/XXXXXXX/XXXXXX/XXXX/XXXX/XXXXXX/XXXXXXX/XXXXXXXX',
-      'Garden Gate': 'XXXXXXXX/XXXXXXXX/XXXXXXXX/XXXXXXXX/XXX..XXX/XXX..XXX/XXX..XXX/XXX..XXX',
-      'Fan': 'XXXXXX/XXXXXXXX/XXXXXXXX/XXXXXXXX/XXXXXXX/XXXXXX/XXXXX/XXXX',
-      'Pagoda': 'XXXX/XXXXXX/XXXXX/XXXXXXX/XXXXXX/XXXXXXXX/XXXXXXX/XXXXXXXX',
-      'Bridge': 'XXXXXX/XXXXXXXX/XXXXXXXX/XXXXXXXX/XXXXXXXX/XX.XX.XX/XX.XX.XX/XX.XX.XX',
-      'Full Moon': 'XXXX/XXXXXXX/XXXXXXXX/XXXXXXXX/XXXXXXXX/XXXXXXXX/XXXXXXX/XXXX',
-      'Bell': 'XXXX/XXXXX/XXXXXX/XXXXXX/XXXXXXX/XXXXXXXX/XXXXXXXX/XXXXXXXX/XX',
-      'Tea Table': 'XXXXXXXX/XXXXXXXX/XXXXXX/XXXXXX/XXXXXX/XXXXXX/XXXXXXXX/XXXXXXXX',
-      'Lotus': 'XX.XX.XX/XXXXXXXX/XXXXXXXX/XXXXXXXX/XXXXXXX/XXXXXX/XXXXX/XXXX',
-      'Blossom': 'XXX..XXX/XXXXXXXX/XXXXXXX/XXXXXX/XXXXXX/XXXXXXX/XXXXXXXX/XXX..XXX',
-      'Dragon Boat': 'XX....XX/XXX..XXX/XXXXXXXX/XXXXXXXX/XXXXXXXX/XXXXXXXX/XXXXXXX/XXXXXX',
-      'Courtyard': 'XXXXXXXX/XXXXXXXX/XXXXXXXX/XXX..XXX/XXX..XXX/XXXXXXXX/XXXXXXXX/XXXXXXXX',
-    },
-  };
-  // min/max tiles, and how many of the 36 designs to use per pair on the board.
-  // variety 1 means every pair is unique, so no choice can ever be a wrong one.
-  const SIZES = {
-    s: { min: 34, max: 44, variety: 1, layers: 3 },
-    m: { min: 60, max: 72, variety: 0.8, layers: 4 },
-    l: { min: 94, max: 112, variety: 0.62, layers: 5 },
-  };
+  const SHAPES = [
+    'XX/XXXX/XXXXXX/XXXXXX/XXXX/XX',
+    'XX..XX/XXXXXX/XXXX/XXXX/XXXXXX/XX..XX',
+    'XXXXXX/XXXX/XXX/XXX/XXXX/XXXXXX',
+    'XXXXXX/XXXXXX/XX..XX/XX..XX/XX..XX',
+    'XXXXXX/XXXXXX/XXXXX/XXXX/XXX/XX',
+    'XX/XXXX/XXX/XXXXX/XXXX/XXXXXX',
+    'XXXX/XXXXXX/XXXXXX/XX..XX/XX..XX',
+    'XXX/XXXXX/XXXXXX/XXXXX/XXX',
+    'XX/XXXX/XXXX/XXXXX/XXXXXX/XX',
+    'XXXXXX/XXXXXX/XXXX/XXXXXX/XXXXXX',
+    'X.XX.X/XXXXXX/XXXXXX/XXXX/XX',
+    'XX.XX/XXXXX/XXX/XXXXX/XX.XX',
+    'XXX/XXXXX/XXXXXXX/XXXXXXX/XXXXXXX/XXXXX/XXX',
+    'XX...XX/XXX.XXX/XXXXXXX/XXXXX/XXXXXXX/XXX.XXX/XX...XX',
+    'XXXXXXX/XXXXXX/XXXX/XXX/XXXX/XXXXXX/XXXXXXX',
+    'XXXXXXX/XXXXXXX/XXXXXXX/XX...XX/XX...XX/XXX.XXX/XXX.XXX',
+    'XXXXX/XXXXXXX/XXXXXXX/XXXXXX/XXXXX/XXXX/XXX',
+    'XXX/XXXXX/XXXX/XXXXXX/XXXXX/XXXXXXX/XXXXXXX',
+    'XXXXX/XXXXXXX/XXXXXXX/XXXXXXX/XX.X.XX/XX.X.XX/XX.X.XX',
+    'XXX/XXXXXX/XXXXXXX/XXXXXXX/XXXXXXX/XXXXXX/XXX',
+    'XXX/XXXX/XXXXX/XXXXX/XXXXXX/XXXXXXX/XXXXXXX/XX',
+    'XXXXXXX/XXXXXXX/XXXXX/XXXXX/XXXXX/XXXXXXX/XXXXXXX',
+    'X.XXX.X/XXXXXXX/XXXXXXX/XXXXXXX/XXXXX/XXXX/XXX',
+    'XXX.XXX/XXXXXXX/XXXXX/XXXX/XXXXX/XXXXXXX/XXX.XXX',
+    'XX...XX/XXX.XXX/XXXXXXX/XXXXXXX/XXXXXXX/XXXXXX/XXXXX',
+    'XXXXXXX/XXXXXXX/XXX.XXX/XX...XX/XXX.XXX/XXXXXXX/XXXXXXX',
+  ];
+  const MIN = 50, MAX = 56, LAYERS = 4;
+  // Designs used per pair. Below 1, some designs appear four times, so which
+  // two you match matters.
+  const VARIETY = 0.7;
 
   // rows: Map(y -> [[start,end], ...]) of filled spans
   function spansOf(tiles) {
@@ -133,12 +110,9 @@
     return out;
   }
 
-  function buildLayout(size, r) {
-    const cfg = SIZES[size];
+  function buildLayout(r) {
     for (;;) {
-      const name = pick(r, Object.keys(SHAPES[size]));
-      let rows = SHAPES[size][name].split('/');
-      if (r() < 0.25 && !/Pagoda|Bell|Lotus|Gate|Bridge|Fan|Boat/.test(name)) rows = rows.reverse();
+      const rows = pick(r, SHAPES).split('/');
       const W = Math.max(...rows.map(s => s.length));
       const cx = (W * T - T) / 2, cy = (rows.length * T - T) / 2;
       let layer = [];
@@ -146,10 +120,10 @@
         if (c === 'X') layer.push({ x: ((W - row.length) * T) / 2 + i * T, y: y * T, z: 0 });
       }));
       let tiles = layer.slice();
-      for (let z = 1; z < cfg.layers && tiles.length < cfg.max; z++) {
+      for (let z = 1; z < LAYERS && tiles.length < MAX; z++) {
         layer = nextLayer(r, layer, z, cx, cy);
         if (!layer.length) break;
-        const room = cfg.max - tiles.length;
+        const room = MAX - tiles.length;
         if (layer.length > room) {
           // Trim mirrored pairs from the outside in, so the board stays symmetrical.
           const d = t => Math.abs(t.x - cx) * 1.01 + Math.abs(t.y - cy) * 1.3 + (t.y > cy ? 0.1 : 0);
@@ -166,9 +140,9 @@
         if (!mid) continue;
         tiles.splice(tiles.indexOf(mid), 1);
       }
-      if (tiles.length < cfg.min || tiles.length > cfg.max) continue;
+      if (tiles.length < MIN || tiles.length > MAX) continue;
       if (!peel(tiles, r)) continue;
-      return { name, tiles };
+      return tiles;
     }
   }
 
@@ -221,9 +195,9 @@
   const keyOf = f => (f[0] === 'f' || f[0] === 's' ? f[0] : f);
   const matches = (a, b) => keyOf(a) === keyOf(b);
 
-  function dealFaces(size, pairs, r) {
+  function dealFaces(pairs, r) {
     const keys = shuffle(r, SUITS.concat('f', 's'));
-    const n = Math.min(keys.length, Math.max(Math.ceil(pairs / 2), Math.ceil(pairs * SIZES[size].variety)));
+    const n = Math.min(keys.length, Math.max(Math.ceil(pairs / 2), Math.ceil(pairs * VARIETY)));
     const use = keys.slice(0, n), out = [];
     for (let i = 0; i < pairs; i++) {
       const k = use[i % n];
@@ -232,20 +206,19 @@
     return shuffle(r, out);
   }
 
-  const seedFor = (size, level) => (level * 7919 + { s: 11, m: 500009, l: 900001 }[size]) >>> 0;
-  function newBoard(size, level) {
-    const r = rng(seedFor(size, level));
+  function newBoard(level) {
+    const r = rng(level * 7919);
     for (let i = 0; i < 20; i++) r();
-    const { name, tiles } = buildLayout(size, r);
+    const tiles = buildLayout(r);
     const order = peel(tiles, r) || peel(tiles, r);
-    const faces = dealFaces(size, order.length, r);
+    const faces = dealFaces(order.length, r);
     order.forEach(([a, b], i) => { tiles[a].f = tiles[b].f = faces[i]; });
     tiles.forEach(t => { t.on = true; });
-    return { name, tiles, order };
+    return { tiles, order };
   }
 
   // Re-deal what's left so that it can definitely be finished.
-  function reshuffle(size, level, tiles, r) {
+  function reshuffle(level, tiles, r) {
     const left = tiles.filter(t => t.on);
     const byKey = {};
     left.forEach(t => (byKey[keyOf(t.f)] = byKey[keyOf(t.f)] || []).push(t.f));
@@ -260,7 +233,7 @@
     if (!order) {
       // What's left is a dead shape (e.g. one tile on top of its match), so
       // lay the tiles out afresh on part of the original board.
-      const full = newBoard(size, level);
+      const full = newBoard(level);
       const last = full.order.slice(-pairs.length).flat();
       spots = last.map(i => { const { x, y, z } = full.tiles[i]; return { x, y, z }; });
       order = spots.map((_, i) => i).filter(i => i % 2 === 0).map(i => [i, i + 1]);
@@ -301,6 +274,83 @@
     return { pair: first[Math.floor(Math.random() * first.length)], winning: false };
   }
 
-  root.Engine = { T, SUITS, SHAPES, rng, newBoard, reshuffle, neighbours, isFree, freePairs, matches, keyOf, hint };
+  // ---- coach ----
+  // Fraction of random games won from a position: a fair measure of how good it is.
+  function winRate(nb, keys, start, games, r) {
+    const n = keys.length, nKeys = Math.max(...keys) + 1;
+    const free0 = start.map((on, i) => (on && isFree(nb, start, i) ? 1 : 0));
+    const total = start.filter(Boolean).length;
+    let wins = 0;
+    for (let g = 0; g < games; g++) {
+      const alive = start.slice(), free = free0.slice(), count = new Array(nKeys).fill(0);
+      for (let i = 0; i < n; i++) if (free[i]) count[keys[i]]++;
+      const drop = i => {
+        alive[i] = false; free[i] = 0; count[keys[i]]--;
+        for (const j of nb[i].touch) if (alive[j] && !free[j] && isFree(nb, alive, j)) { free[j] = 1; count[keys[j]]++; }
+      };
+      let left = total;
+      while (left) {
+        let ways = 0;
+        for (let k = 0; k < nKeys; k++) ways += (count[k] * (count[k] - 1)) / 2;
+        if (!ways) break;
+        let x = r() * ways, k = 0;
+        for (; k < nKeys; k++) { x -= (count[k] * (count[k] - 1)) / 2; if (x < 0) break; }
+        const c = [];
+        for (let i = 0; i < n; i++) if (free[i] && keys[i] === k) c.push(i);
+        shuffle(r, c);
+        drop(c[0]); drop(c[1]);
+        left -= 2;
+      }
+      if (!left) wins++;
+    }
+    return wins / games;
+  }
+
+  // Judge a move. `tiles` is the board before it. Returns null unless another pair
+  // was clearly better, in which case it says which, and the plainest true reason.
+  function coach(tiles, pair, r = Math.random) {
+    const nb = neighbours(tiles), alive = tiles.map(t => t.on);
+    nb.forEach(n => { n.touch = [...n.left, ...n.right]; });
+    nb.forEach((n, i) => n.up.forEach(j => nb[j].touch.push(i)));
+    const ids = {}, keys = tiles.map(t => { const k = keyOf(t.f); return k in ids ? ids[k] : (ids[k] = Object.keys(ids).length); });
+    const after = p => alive.map((on, i) => on && !p.includes(i));
+    const same = p => p.includes(pair[0]) && p.includes(pair[1]);
+    const others = freePairs(tiles, nb, alive).filter(p => !same(p));
+    if (!others.length) return null;
+    const mine = winRate(nb, keys, after(pair), 60, r);
+    if (mine > 0.85) return null;
+    let better = null, top = -1;
+    for (const p of others) {
+      const w = winRate(nb, keys, after(p), 40, r);
+      if (w > top) { top = w; better = p; }
+    }
+    if (top - mine < 0.15) return null;
+    // Fresh games for the finalists, so a lucky first sample can't cause a false tip.
+    const a = winRate(nb, keys, after(pair), 250, r), b = winRate(nb, keys, after(better), 250, r);
+    if (b - a < 0.2) return null;
+
+    const k = keys[pair[0]], opened = p => {
+      const al = after(p);
+      return al.filter((on, i) => on && !isFree(nb, alive, i) && isFree(nb, al, i)).length;
+    };
+    const rest = tiles.map((_, i) => i).filter(i => alive[i] && keys[i] === k && !pair.includes(i));
+    const above = (hi, lo) => nb[lo].up.some(j => alive[j] && !pair.includes(j) && (j === hi || above(hi, j)));
+    const high = p => Math.max(tiles[p[0]].z, tiles[p[1]].z);
+    const sameKind = keys[better[0]] === k;
+    const kind = alive.filter((on, i) => on && keys[i] === keys[better[0]]).length;
+    const opens = [opened(better), opened(pair)];
+    // blocked tiles that these two sit on or stand beside
+    const holds = p => new Set(p.flatMap(i => nb[i].touch).filter(j => alive[j] && !isFree(nb, alive, j))).size;
+    const held = [holds(better), holds(pair)];
+    let why = 'odds';
+    if (rest.length === 2 && (above(rest[0], rest[1]) || above(rest[1], rest[0]))) why = 'trap';
+    else if (opens[0] > opens[1]) why = 'opens';
+    else if (high(better) > high(pair)) why = 'tall';
+    else if (kind === 2) why = 'safe';
+    else if (held[0] > held[1]) why = 'holds';
+    return { better, why, opens, held, sameKind, choices: tiles.filter((t, i) => alive[i] && keys[i] === k && isFree(nb, alive, i)).length, odds: [b, a] };
+  }
+
+  root.Engine = { T, rng, newBoard, reshuffle, neighbours, isFree, freePairs, matches, keyOf, hint, coach };
   if (typeof module !== 'undefined') module.exports = root.Engine;
 })(typeof window !== 'undefined' ? window : globalThis);
