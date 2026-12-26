@@ -1,4 +1,4 @@
-// Draws the 42 tile designs as SVG symbols, on a 60 x 78 tile face.
+// Draws the 36 tile designs as SVG symbols, on a 60 x 78 tile face.
 (function () {
   const RED = '#c0272d', GREEN = '#17734a', BLUE = '#1d4e96', INK = '#22303c', GOLD = '#d99a1c';
   const HAN = '"Songti TC","Songti SC","PingFang TC","PingFang SC","Noto Serif TC",serif';
@@ -48,15 +48,11 @@
 
   const stem = `<path d="M31 46 C33 58 30 66 27 74" stroke="${GREEN}" stroke-width="3" fill="none" stroke-linecap="round"/><path d="M31 63 C38 56 46 57 50 60 C45 67 37 68 31 63Z" fill="${GREEN}"/>`;
   const ART = {
-    f1: stem + petals(5, 32, 36, 8, 8.5, 10, '#e0567e') + `<circle cx="32" cy="36" r="5" fill="${GOLD}"/>`,
-    f2: stem + petals(6, 32, 36, 5, 10, 10, '#7a4fb0') + `<circle cx="32" cy="36" r="4.5" fill="#f6d25a"/>`,
-    f3: stem + petals(14, 32, 36, 3.2, 9, 12, '#e8a013') + petals(9, 32, 36, 2.8, 6, 6, '#f6c544') + `<circle cx="32" cy="36" r="3.6" fill="#a75a10"/>`,
-    f4: stem + petals(8, 32, 36, 5.4, 9, 10, '#d13a32') + petals(6, 32, 36, 3.6, 5.5, 5, '#ee7a5c') + `<circle cx="32" cy="36" r="3.4" fill="#f6d25a"/>`,
-    s1: `<path d="M32 72 V40" stroke="${GREEN}" stroke-width="4" stroke-linecap="round"/><path d="M32 48 C18 48 11 38 11 28 C24 27 32 35 32 48Z" fill="#3f9d55"/><path d="M32 42 C32 28 41 21 53 21 C53 34 45 42 32 42Z" fill="${GREEN}"/>`,
-    s2: petals(12, 32, 45, 2.6, 5.5, 21, '#ee8b1b') + `<circle cx="32" cy="45" r="13" fill="#f4b41f"/>`,
-    s3: `<path d="M32 70 V54" stroke="#8a3d14" stroke-width="3" stroke-linecap="round"/><path d="M32 18 L37 29 L45 25 L43 37 L55 36 L48 45 L52 51 L38 54 L32 60 L26 54 L12 51 L16 45 L9 36 L21 37 L19 25 L27 29Z" fill="#cf4b1c"/><path d="M32 26 V56 M32 48 L20 42 M32 48 L44 42" stroke="#ffd9a8" stroke-width="1.6" fill="none"/>`,
-    s4: `<g stroke="#2c7fc0" stroke-width="3.4" stroke-linecap="round" fill="none">${[0, 60, 120, 180, 240, 300].map(a => `<path d="M32 46 V24 M32 32 L26 26 M32 32 L38 26" transform="rotate(${a} 32 46)"/>`).join('')}</g>`,
+    F: stem + petals(5, 32, 36, 8, 8.5, 10, '#e0567e') + `<circle cx="32" cy="36" r="5" fill="${GOLD}"/>`,
   };
+
+  const letters = (w, y, c) => [...w].map((l, i) => `<text x="30" y="${y}" dx="${(i - (w.length - 1) / 2) * 10.4}" text-anchor="middle" font-family='${LAT}' font-size="15.5" font-weight="800" fill="${c}">${l}</text>`).join('');
+  ART.J = `<path d="M9 40 L7 17 L19 28 L30 10 L41 28 L53 17 L51 40 Z" fill="${RED}"/><path d="M19 28 L30 10 L41 28 L41 40 L19 40Z" fill="${GOLD}"/><g fill="${BLUE}"><circle cx="7" cy="15" r="4"/><circle cx="30" cy="9" r="4"/><circle cx="53" cy="15" r="4"/></g><rect x="8" y="41" width="44" height="6" rx="3" fill="${GREEN}"/>` + letters('JOKER', 65, INK);
 
   const NUM = '一二三四五六七八九';
   const faces = {};
@@ -71,18 +67,19 @@
   faces.gW = `<rect x="11" y="13" width="38" height="52" rx="4" fill="none" stroke="${BLUE}" stroke-width="5"/><rect x="18" y="20" width="24" height="38" rx="2" fill="none" stroke="${BLUE}" stroke-width="2"/>`;
   Object.assign(faces, ART);
 
-  const SUIT = { c: 'Character', b: 'Bamboo', d: 'Dot' };
-  const NAMES = {
-    wE: 'East Wind', wS: 'South Wind', wW: 'West Wind', wN: 'North Wind', gR: 'Red Dragon', gG: 'Green Dragon', gW: 'White Dragon',
-    f1: 'Plum flower', f2: 'Orchid flower', f3: 'Chrysanthemum flower', f4: 'Peony flower',
-    s1: 'Spring season', s2: 'Summer season', s3: 'Autumn season', s4: 'Winter season',
+  const NAMES = { wE: 'East', wS: 'South', wW: 'West', wN: 'North', gR: 'Red Dragon', gG: 'Green Dragon', gW: 'Soap', F: 'Flower', J: 'Joker' };
+  const POLISH = {
+    wE: 'wiatr wschodni', wS: 'wiatr południowy', wW: 'wiatr zachodni', wN: 'wiatr północny',
+    gR: 'czerwony smok', gG: 'zielony smok', gW: 'biały smok (Soap)', F: 'kwiat', J: 'joker',
   };
+  // Polish counts: 1 znak, 2-4 znaki, 5+ znaków
+  const PL = { c: ['znak', 'znaki', 'znaków'], b: ['bambus', 'bambusy', 'bambusów'], d: ['kropka', 'kropki', 'kropek'] };
   const el = document.createElement('div');
   el.innerHTML = `<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>${Object.entries(faces).map(([k, v]) => `<symbol id="f-${k}" viewBox="1 2 58 75">${v}</symbol>`).join('')}</defs></svg>`;
   document.body.prepend(el.firstChild);
   window.Faces = {
-    all: Object.keys(faces),
-    name: f => NAMES[f] || `${f[1]} ${SUIT[f[0]]}`,
+    name: f => NAMES[f] || `${f[1]} ${{ c: 'Crak', b: 'Bam', d: 'Dot' }[f[0]]}`,
+    polish: f => POLISH[f] || `${f[1]} ${PL[f[0]][f[1] === '1' ? 0 : f[1] < 5 ? 1 : 2]}`,
     svg: f => `<svg viewBox="0 0 60 78" aria-hidden="true"><use href="#f-${f}"/></svg>`,
   };
 })();

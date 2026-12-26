@@ -1,7 +1,7 @@
 // Always prefer the live version, so updates show up on the next open.
 // Fall back to the saved copy when offline or when the network is slow.
 const CACHE = 'mahjong';
-const FILES = ['./', 'style.css', 'engine.js', 'faces.js', 'tips.js', 'coach.js', 'app.js', 'manifest.webmanifest', 'icon-180.png'];
+const FILES = ['./', 'style.css', 'card.js', 'engine.js', 'faces.js', 'app.js', 'manifest.webmanifest', 'icon-180.png'];
 self.addEventListener('install', e => {
   self.skipWaiting();
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))));

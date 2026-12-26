@@ -1,201 +1,224 @@
 (function () {
   const E = window.Engine, F = window.Faces, $ = id => document.getElementById(id);
-  const KEY = 'mahjong-v2', calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const KEY = 'american-mahjong-v1', calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const SEAT = ['You', 'Right', 'Across', 'Left'], J = E.J;
+  const name = t => F.name(E.TYPES[t]), polish = t => F.polish(E.TYPES[t]);
 
-  // ---- saved state ----
-  let S = { sound: true, game: null };
+  let S = { sound: true, game: null, east: 0 };
   try { S = Object.assign(S, JSON.parse(localStorage.getItem(KEY))); } catch (e) { /* first visit */ }
-  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* storage full or off */ } };
-
-  let G, nb, els = [], sel = null, streak = 0;
-  let moveId = 0, tip = null;   // tip: advice about the latest move
-
-  function startLevel(level) {
-    const b = E.newBoard(level);
-    S.game = { level, tiles: b.tiles, past: [] };
-    open(true);
-  }
-  function open(deal) {
-    G = S.game;
-    if (!G) return startLevel(1);
-    render(deal);
-    save();
-    if (!G.tiles.some(t => t.on)) startLevel(G.level + 1);
-    else checkStuck();
-  }
+  let G = S.game, sel = [], ask = null, tip = null, hinted = [], timer = null;
+  const save = () => { S.game = G; try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* storage off */ } };
 
   // ---- drawing ----
-  const tileHTML = f => `<div class="tile">${F.svg(f)}</div>`;
-  function render(deal) {
-    nb = E.neighbours(G.tiles);
-    sel = null;
-    clearTip();
-    $('board').innerHTML = '';
-    els = G.tiles.map((t, i) => {
-      const b = document.createElement('button');
-      b.className = 'tile' + (deal && !calm ? ' deal' : '');
-      b.style.zIndex = t.z * 1000 + t.y * 10 + t.x;
-      if (deal) b.style.animationDelay = t.z * 140 + t.y * 9 + 'ms';
-      b.innerHTML = F.svg(t.f);
+  const tile = (t, cls = '', attrs = '') => `<div class="tile ${cls}" ${attrs}>${F.svg(E.TYPES[t])}</div>`;
+  const set = (tiles, cls) => `<div class="set">${tiles.map(t => tile(t, cls)).join('')}</div>`;
+  const yourTurn = () => G.phase === 'discard' && G.turn === 0;
+
+  function render() {
+    const swaps = yourTurn() ? E.swaps(G, 0).map(x => x.join()) : [];
+    const exposures = s => G.exps[s].map((e, i) => `<div class="set">${e.tiles.map(t =>
+      t === J && swaps.includes(s + ',' + i) ? tile(t, 'swap', `role="button" aria-label="Swap for this joker" data-swap="${s},${i}"`) : tile(t)).join('')}</div>`).join('');
+    $('others').innerHTML = [3, 2, 1].map(s => `<div class="seat ${G.turn === s && G.phase !== 'pass' && G.phase !== 'more' ? 'now' : ''}"><b>${SEAT[s]}<small>${G.hands[s].length}</small></b><div class="row">${exposures(s)}</div></div>`).join('');
+    $('shown').innerHTML = G.exps[0].length ? `<div class="row">${exposures(0)}</div>` : '';
+    document.querySelectorAll('[data-swap]').forEach(x => { x.onclick = () => doSwap(...x.dataset.swap.split(',').map(Number)); });
+
+    const charleston = G.phase === 'pass' || G.phase === 'more';
+    if (charleston) {
+      const off = E.PASSES[G.step], arrow = { 1: 'M4 12h16M13 5l7 7-7 7', 2: 'M12 20V4M5 11l7-7 7 7', 3: 'M20 12H4M11 5l-7 7 7 7' }[off];
+      $('pool').innerHTML = `<div class="big">${G.phase === 'more' ? 'Second Charleston?' : `<svg viewBox="0 0 24 24"><path d="${arrow}"/></svg>${G.step === 6 ? 'Courtesy pass, 0 to 3' : 'Pass 3 ' + ['', 'right', 'across', 'left'][off]}`}</div>`;
+    } else {
+      const end = G.discards[G.discards.length - 1], live = end && end.t === G.last.t && end.by === G.last.by;
+      $('pool').innerHTML = G.discards.map((d, i) => tile(d.t, live && i === G.discards.length - 1 ? 'last' : '')).join('');
+      fitPool();
+    }
+
+    const fresh = G.fresh.slice();
+    $('hand').innerHTML = '';
+    G.hands[0].forEach((t, i) => {
+      const b = document.createElement('button'), f = fresh.indexOf(t);
+      if (f >= 0) fresh.splice(f, 1);
+      b.className = 'tile' + (sel.includes(i) ? ' sel' : '') + (f >= 0 ? ' fresh' : '') + (hinted.includes(i) ? ' hinted' : '');
+      b.innerHTML = F.svg(E.TYPES[t]);
+      b.setAttribute('aria-label', name(t));
+      b.setAttribute('aria-pressed', sel.includes(i));
       b.onclick = () => tap(i);
-      b.onanimationend = e => { if (e.animationName !== 'pulse') b.classList.remove('deal', 'no'); };
-      $('board').append(b);
-      return b;
+      $('hand').append(b);
     });
-    layout();
-    refresh();
+    bar();
   }
-  function layout() {
-    const box = $('board'), T = E.T, ts = G.tiles, D = 0.12, R = 1.3;
-    // extents in tile widths / heights; each layer is nudged up and left by the tile's thickness
-    const x0 = Math.min(...ts.map(t => t.x / T - t.z * D)), x1 = Math.max(...ts.map(t => t.x / T - t.z * D)) + 1 + D;
-    const y0 = Math.min(...ts.map(t => (t.y / T) * R - t.z * D)), y1 = Math.max(...ts.map(t => (t.y / T) * R - t.z * D)) + R + D;
-    const w = Math.min(box.clientWidth / (x1 - x0), box.clientHeight / (y1 - y0), 84);
+  function fitPool() {
+    const n = G.discards.length, box = $('pool'), W = box.clientWidth - 12, H = box.clientHeight - 12;
+    let w = 46;
+    while (w > 14 && Math.ceil(n / Math.floor((W + 4) / (w + 4))) * (w * 1.3 + 4) > H) w--;
     box.style.setProperty('--w', w + 'px');
-    box.style.setProperty('--h', w * R + 'px');
-    box.style.setProperty('--d', w * D + 'px');
-    const ox = (box.clientWidth - (x1 - x0) * w) / 2 - x0 * w, oy = (box.clientHeight - (y1 - y0) * w) / 2 - y0 * w;
-    ts.forEach((t, i) => {
-      els[i].style.left = ox + (t.x / T - t.z * D) * w + 'px';
-      els[i].style.top = oy + ((t.y / T) * R - t.z * D) * w + 'px';
+    box.style.setProperty('--h', w * 1.3 + 'px');
+  }
+  function bar() {
+    const acts = [], add = (html, fn, cls = '', off = false) => acts.push([html, fn, cls, off]);
+    let say = '';
+    if (G.phase === 'pass') {
+      const n = sel.length;
+      if (G.step === 6) add(n ? `Pass ${n}` : 'Pass none', doPass, 'gold');
+      else if (n < 3 && E.blindOK(G.step)) add(n ? `Pass ${n} + ${3 - n} blind` : 'Pass 3 blind', doPass, 'quiet');
+      else add(n < 3 ? `Pick ${3 - n} more` : 'Pass', doPass, 'gold', n < 3);
+    } else if (G.phase === 'more') {
+      add('Yes', () => more(true), 'gold');
+      add('No', () => more(false), 'quiet');
+    } else if (ask) {
+      say = name(G.last.t) + '?';
+      if (ask.win) add('Mahjong!', () => answer({ win: true }), 'gold');
+      ask.calls.forEach(c => add(set(c.tiles), () => answer({ call: c })));
+      add('No', () => answer({}), 'quiet');
+    } else if (yourTurn()) {
+      if (E.winning(G.hands[0], G.exps[0])) add('Mahjong!', () => { E.finish(G, 0, false); go(); }, 'gold');
+      if (sel.length) add('Discard', doDiscard, acts.length ? '' : 'gold');
+      else if (!acts.length) say = 'Your turn';
+    } else if (G.last && G.last.by && (G.phase === 'claim' || G.phase === 'draw')) say = `${SEAT[G.last.by]}: ${name(G.last.t)}`;
+    $('say').textContent = say;
+    $('acts').innerHTML = '';
+    acts.forEach(([html, fn, cls, off]) => {
+      const b = document.createElement('button');
+      b.innerHTML = html; b.className = cls; b.disabled = off; b.onclick = fn;
+      $('acts').append(b);
     });
   }
-  function refresh() {
-    const alive = G.tiles.map(t => t.on);
-    G.tiles.forEach((t, i) => {
-      const free = t.on && E.isFree(nb, alive, i);
-      els[i].hidden = !t.on;
-      els[i].style.display = t.on ? '' : 'none';
-      els[i].classList.toggle('blocked', !free);
-      els[i].classList.toggle('sel', i === sel);
-      els[i].setAttribute('aria-label', F.name(t.f) + (free ? '' : ', blocked'));
-    });
-    $('undo').disabled = !G.past.length;
-  }
-  const clearHint = () => els.forEach(e => e.classList.remove('hinted'));
-  // ---- playing ----
+
+  // ---- your moves ----
   function tap(i) {
-    const alive = G.tiles.map(t => t.on);
-    if (!alive[i]) return;
-    if (tip) { clearHint(); clearTip(); }
-    if (!E.isFree(nb, alive, i)) {
-      els[i].classList.remove('no'); void els[i].offsetWidth; els[i].classList.add('no');
+    if (tip) closeTip(true);
+    hinted = [];
+    const passing = G.phase === 'pass', t = G.hands[0][i];
+    if (!passing && !yourTurn()) return;
+    if (passing && t === J) {
+      const el = $('hand').children[i];
+      el.classList.remove('no'); void el.offsetWidth; el.classList.add('no');
       return sound('no');
     }
-    if (sel === i) { sel = null; sound('tap'); return refresh(); }
-    if (sel === null || !E.matches(G.tiles[sel].f, G.tiles[i].f)) {
-      sel = i; sound('tap');
-      return refresh();
-    }
-    const a = sel;
-    sel = null;
-    clearHint();
-    clearTip();
-    askCoach([a, i]);
-    fly(a, i);
-    G.tiles[a].on = G.tiles[i].on = false;
-    G.past.push([a, i]);
-    streak++;
-    sound('match');
-    refresh();
-    if (!G.tiles.some(t => t.on)) return win();
-    save();
-    checkStuck();
+    if (sel.includes(i)) sel = sel.filter(x => x !== i);
+    else if (passing) sel = sel.length < 3 ? sel.concat(i) : sel.slice(1).concat(i);
+    else sel = [i];
+    sound('tap');
+    render();
   }
-  const stuck = () => G.tiles.some(t => t.on) && !E.freePairs(G.tiles, nb, G.tiles.map(t => t.on)).length;
-  function checkStuck() {
-    if (!stuck()) return;
-    $('stuck-undo').hidden = !G.past.length;
-    $('stuck-tip').innerHTML = '';
-    setTimeout(() => stuck() && show('dlg-stuck'), 500);
+  // Every choice she might regret goes through here, so the tip can offer to take it back.
+  function commit(tiles, apply) {
+    const before = JSON.stringify(G), advice = tiles.length ? E.coach(G, tiles) : null;
+    sel = []; hinted = [];
+    apply();
+    save();
+    render();
+    if (advice) showAdvice(advice, before);
+    else go();
+  }
+  const doPass = () => { const t = sel.map(i => G.hands[0][i]); sound('shuffle'); commit(t, () => E.pass(G, t)); };
+  const doDiscard = () => { const t = G.hands[0][sel[0]]; sound('place'); commit([t], () => E.discard(G, t)); };
+  function more(yes) { E.moreCharleston(G, yes); sound('tap'); go(); }
+  function answer(a) { ask = null; E.settle(G, a); sound(a.call ? 'call' : 'tap'); go(); }
+  function doSwap(s, i) { E.swap(G, 0, s, i); sel = []; hinted = []; sound('call'); go(); }
+
+  // ---- the game runs itself until it needs you ----
+  const after = (ms, fn) => { clearTimeout(timer); timer = setTimeout(fn, ms); };
+  function go() {
+    clearTimeout(timer);
+    save();
+    render();
+    if (G.phase === 'over') return after(500, over);
+    if (tip || G.phase === 'pass' || G.phase === 'more' || yourTurn()) return;
+    if (G.phase === 'draw') after(350, () => { E.draw(G); if (G.turn === 0) sound('tap'); go(); });
+    else if (G.phase === 'discard') after(850, () => { E.botTurn(G); if (G.phase === 'claim') sound('place'); go(); });
+    else if (G.phase === 'claim') after(G.last.by === 0 ? 500 : 750, () => {
+      const r = E.settle(G);
+      if (r.ask) { ask = r.ask; sound('call'); return render(); }
+      if (r.exposed) sound('call');
+      go();
+    });
+  }
+  function start() {
+    G = E.newGame(S.east);
+    S.east = (S.east + 1) % 4;
+    sel = []; ask = null; hinted = [];
+    closeTip(false);
+    sound('shuffle');
+    go();
+  }
+  function over() {
+    const w = G.win;
+    $('over-title').textContent = !w ? 'No winner this time' : w.seat === 0 ? 'Mahjong! Brawo!' : SEAT[w.seat] + ' has mahjong';
+    $('over-body').innerHTML = w ? `<p class="nota">${notation(E.LINES[w.line].h)}</p><div class="goal">${G.exps[w.seat].map(e => set(e.tiles)).join('')}${G.hands[w.seat].map(t => set([t])).join('')}</div>` : '';
+    if (w && w.seat === 0) { sound('win'); petals(); }
+    show('dlg-over');
   }
 
-  // ---- coaching ----
-  let coach = null;
-  try {
-    coach = new Worker('coach.js');
-    coach.onmessage = e => { if (e.data.tip && e.data.id === moveId) showTip(e.data.tip); };
-  } catch (e) { /* the game is fine without it */ }
-  function askCoach(pair) {
-    if (coach) coach.postMessage({ id: moveId, tiles: G.tiles, pair });
+  // ---- hints, coaching and the card ----
+  const goalHTML = g => `<div class="goal">${g.groups.map(q => `<div class="set">${Array.from({ length: q.n }, (_, k) =>
+    k < q.have ? tile(q.t) : k < q.have + (q.jokers || 0) ? tile(J) : tile(q.t, 'need')).join('')}</div>`).join('')}</div>`;
+  const away = n => (n === 0 ? 'Ready' : n === 1 ? '1 tile away' : n + ' tiles away');
+  function showTip(html, buttons) {
+    tip = true;
+    $('tip').innerHTML = html + '<div class="two"></div>';
+    buttons.forEach(([label, fn, cls]) => {
+      const b = document.createElement('button');
+      b.textContent = label; b.className = cls || ''; b.onclick = fn;
+      $('tip').lastChild.append(b);
+    });
+    $('tip').hidden = false;
+    $('tip').scrollTop = 0;
   }
-  function clearTip() {
-    moveId++;
+  function closeTip(resume) {
+    const was = tip;
     tip = null;
     $('tip').hidden = true;
+    if (was && resume) go();
   }
-  function showTip(t) {
-    tip = t;
-    const html = window.tipHTML(t, G.tiles[t.better[0]].f);
-    if (stuck()) { $('stuck-tip').innerHTML = html; return; }
-    // Sit on the half of the screen away from the tiles being talked about.
-    const mid = t.better.reduce((s, i) => s + G.tiles[i].y, 0) / 2, ys = G.tiles.map(q => q.y);
-    $('tip').className = mid > (Math.min(...ys) + Math.max(...ys)) / 2 ? 'top' : 'bottom';
-    $('tip').innerHTML = html + '<button>Undo · Cofnij</button>';
-    $('tip').querySelector('button').onclick = e => { e.stopPropagation(); undo(); };
-    $('tip').hidden = false;
-    clearHint();
-    t.better.forEach(i => els[i].classList.add('hinted'));
-  }
-  $('tip').onclick = () => { clearHint(); clearTip(); };
-
-  function undo() {
-    const last = G.past.pop(), better = tip && tip.better;
-    if (!last) return;
-    clearHint();
-    clearTip();
-    streak = 0;
-    if (last.length === 2) { last.forEach(i => { G.tiles[i].on = true; }); sel = null; refresh(); }
-    else { G.tiles = last[0]; render(false); }
-    if (better) better.forEach(i => els[i].classList.add('hinted'));
-    sound('tap');
-    save();
-    checkStuck();
+  function showAdvice(a, before) {
+    const n = a.goal.away;
+    const en = a.why === 'joker'
+      ? `Keep your jokers. A joker can be any tile in a group of 3 or more. Better to throw: ${name(a.spare)}.`
+      : `You needed ${name(a.gone)}. It fits this hand, one of your closest (${away(n)}). Better to give up: ${name(a.spare)}.`;
+    const pl = a.why === 'joker'
+      ? `Jokery warto trzymać. Joker zastępuje dowolną kostkę w grupie 3 lub więcej. Lepiej oddać: ${polish(a.spare)}.`
+      : `Ta kostka była potrzebna: ${polish(a.gone)}. Pasuje do tego układu, jednego z najbliższych (brakuje kostek: ${n}). Lepiej oddać: ${polish(a.spare)}.`;
+    showTip(`${goalHTML(a.goal)}<p>${en}</p><p lang="pl">${pl}</p>`, [
+      ['Take back · Cofnij', () => {
+        G = JSON.parse(before);
+        hinted = [G.hands[0].indexOf(a.spare)];
+        closeTip(true);
+      }],
+      ['OK', () => closeTip(true), 'quiet'],
+    ]);
   }
   function hint() {
-    const h = E.hint(G.tiles);
-    if (!h) return checkStuck();
-    clearHint();
-    clearTip();
-    sel = null;
-    refresh();
-    h.pair.forEach(i => els[i].classList.add('hinted'));
-    sound('tap');
+    if (tip) return closeTip(true);
+    if (G.phase === 'over') return;
+    const g = E.closest(G, 1)[0];
+    let line = '';
+    hinted = []; sel = [];
+    if (yourTurn() || (G.phase === 'pass' && G.step < 6)) {
+      const out = E.worst(G, 0, G.phase === 'pass' ? 3 : 1);
+      const pool = G.hands[0].slice();
+      out.forEach(t => { const i = pool.indexOf(t); pool[i] = -1; hinted.push(i); });
+      line = `<p>${G.phase === 'pass' ? 'Pass' : 'Throw'}: ${out.map(name).join(', ')}</p><p lang="pl">Oddaj: ${out.map(polish).join(', ')}</p>`;
+    }
+    clearTimeout(timer);
+    render();
+    showTip((g ? `<p><strong>Closest hand: ${away(g.away)}</strong></p>${goalHTML(g)}` : '') + line, [['OK', () => { closeTip(false); resume(); }]]);
   }
-  function shuffle() {
-    G.past.push([G.tiles]);
-    G.tiles = E.reshuffle(G.level, G.tiles, Math.random);
-    render(true);
-    sound('shuffle');
-    save();
-  }
-  function win() {
-    $('win-tiles').innerHTML = ['f1', 'gR', 'f3'].map(tileHTML).join('');
-    save(); // an empty board on reload simply moves on to the next level
-    setTimeout(() => { sound('win'); petals(); }, 350);
-    setTimeout(() => show('dlg-win'), calm ? 400 : 1300);
+  // Carry on after a hint without losing the highlighted tiles or a pending question.
+  const resume = () => { if (ask) render(); else go(); };
+
+  const notation = h => h.split(' ').map(w => /[abc]$/.test(w) ? `<span class="${w.slice(-1)}">${w.slice(0, -1)}</span>` : w).join(' ');
+  function card() {
+    const near = G.phase === 'over' ? [] : E.closest(G, 3);
+    $('lines').innerHTML = (near.length ? `<h3>Your closest</h3>${near.map(g => `<p class="key">${away(g.away)}</p>${goalHTML(g)}`).join('')}` : '')
+      + `<h3>All hands</h3><p class="key">Each color is a different suit. D is the dragon of that suit. 0 is Soap.</p>`
+      + window.CARD.map(sec => `<h3>${sec.name}${sec.pl === sec.name ? '' : ` <small>${sec.pl}</small>`}</h3>` + sec.hands.map(x => {
+        const run = x.slide ? (/[2-9]/.test(x.h) ? 'any run' : 'any number') : '';
+        return `<div class="line"><span class="nota">${notation(x.h)}</span><small>${[run, x.closed ? 'concealed' : ''].filter(Boolean).join('<br>')}</small></div>`;
+      }).join('')).join('');
+    show('dlg-card');
   }
 
   // ---- effects ----
-  function fly(a, b) {
-    if (calm) return;
-    const ra = els[a].getBoundingClientRect(), rb = els[b].getBoundingClientRect(), w = ra.width;
-    const mx = (ra.left + rb.left) / 2, my = (ra.top + rb.top) / 2;
-    const dir = ra.left <= rb.left ? -1 : 1;
-    [[a, ra, dir], [b, rb, -dir]].forEach(([i, r, d]) => {
-      const c = els[i].cloneNode(true);
-      c.className = 'tile fly';
-      c.setAttribute('aria-hidden', 'true');
-      $('board').append(c);
-      const x = mx + d * w * 0.52 - r.left, y = my - r.top;
-      c.animate([
-        { transform: 'none', opacity: 1 },
-        { transform: `translate(${x + d * w * 0.5}px,${y}px) scale(1.12)`, opacity: 1, offset: 0.5, easing: 'ease-in' },
-        { transform: `translate(${x}px,${y}px) scale(1.12)`, opacity: 1, offset: 0.72 },
-        { transform: `translate(${x}px,${y}px) scale(1.3)`, opacity: 0 },
-      ], { duration: 520, easing: 'ease-out' }).onfinish = () => c.remove();
-    });
-  }
   function petals() {
     if (calm) return;
     for (let i = 0; i < 46; i++) {
@@ -222,10 +245,10 @@
     try {
       ac = ac || new (window.AudioContext || window.webkitAudioContext)();
       if (ac.state !== 'running') ac.resume();
-      const scale = [523, 587, 659, 784, 880, 1047];
       if (kind === 'tap') note(1500, 0, 0.05, 0.08, 'triangle');
+      if (kind === 'place') { note(1100, 0, 0.05, 0.13, 'triangle'); note(420, 0.01, 0.07, 0.1, 'triangle'); }
       if (kind === 'no') note(190, 0, 0.12, 0.12, 'triangle');
-      if (kind === 'match') { const f = scale[(streak - 1) % 6]; note(1700, 0.1, 0.05, 0.1, 'triangle'); note(f, 0.12, 0.6, 0.16); note(f * 1.5, 0.2, 0.7, 0.1); }
+      if (kind === 'call') { note(659, 0, 0.35, 0.13); note(988, 0.1, 0.45, 0.11); }
       if (kind === 'shuffle') for (let i = 0; i < 9; i++) note(1100 + Math.random() * 900, i * 0.05, 0.05, 0.07, 'triangle');
       if (kind === 'win') [523, 659, 784, 1047, 1319].forEach((f, i) => note(f, i * 0.13, 0.9, 0.15));
     } catch (e) { /* sound is optional */ }
@@ -234,20 +257,15 @@
   // ---- menus ----
   const show = id => { if (!document.querySelector('dialog[open]')) { $(id).showModal(); $(id).scrollTop = 0; } };
   const closeAll = () => document.querySelectorAll('dialog[open]').forEach(d => d.close());
-  $('undo').onclick = undo;
+  document.querySelectorAll('[data-close]').forEach(b => { b.onclick = closeAll; });
   $('hint').onclick = hint;
-  $('shuffle').onclick = () => { closeAll(); shuffle(); };
-  $('back').onclick = closeAll;
+  $('card').onclick = card;
   $('menu').onclick = () => { $('opt-sound').checked = S.sound; show('dlg-menu'); };
-  $('new').onclick = () => { closeAll(); startLevel(G.level + 1); sound('shuffle'); };
-  $('opt-sound').onchange = e => { S.sound = e.target.checked; save(); sound('match'); };
-  $('stuck-shuffle').onclick = () => { closeAll(); shuffle(); };
-  $('stuck-undo').onclick = () => { closeAll(); undo(); };
-  $('next').onclick = () => { closeAll(); startLevel(G.level + 1); sound('shuffle'); };
-  $('dlg-stuck').oncancel = $('dlg-win').oncancel = e => e.preventDefault();
+  $('new').onclick = $('again').onclick = () => { closeAll(); start(); };
+  $('opt-sound').onchange = e => { S.sound = e.target.checked; save(); sound('tap'); };
+  $('dlg-over').oncancel = e => e.preventDefault();
+  new ResizeObserver(() => G && G.discards.length && fitPool()).observe($('pool'));
 
-  new ResizeObserver(() => G && layout()).observe($('board'));
-  open(true);
-
+  if (G) go(); else start();
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');
 })();

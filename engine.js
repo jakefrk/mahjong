@@ -1,356 +1,301 @@
-// Board generator and rules. No DOM in here, so test.js can run it in Node.
-// A tile is 4x4 units; positions are integers, which allows half-tile offsets.
+// American Mahjong: rules, hand evaluation and computer players. No DOM, so test.js can run it in Node.
+// Seats: 0 = you, 1 = right, 2 = across, 3 = left. Play moves to the right.
 (function (root) {
-  const T = 4;
+  const CARD = root.CARD || require('./card.js');
+  // Tiles: c1-c9 craks, b1-b9 bams, d1-d9 dots, wN wE wW wS, gR gG gW (soap), F, J
+  const TYPES = [];
+  for (const s of 'cbd') for (let i = 1; i <= 9; i++) TYPES.push(s + i);
+  TYPES.push('wN', 'wE', 'wW', 'wS', 'gR', 'gG', 'gW', 'F', 'J');
+  const ID = Object.fromEntries(TYPES.map((t, i) => [t, i]));
+  const J = ID.J, copies = i => (i >= ID.F ? 8 : 4);
+  const DRAGON = { c: 'gR', b: 'gG', d: 'gW' };
 
-  function rng(seed) {
-    let a = seed >>> 0;
-    return () => {
-      a = (a + 0x6d2b79f5) | 0;
-      let t = Math.imul(a ^ (a >>> 15), 1 | a);
-      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-    };
-  }
-  const pick = (r, a) => a[Math.floor(r() * a.length)];
-  function shuffle(r, a) {
-    for (let i = a.length - 1; i > 0; i--) {
-      const j = Math.floor(r() * (i + 1));
-      [a[i], a[j]] = [a[j], a[i]];
-    }
-    return a;
-  }
-
-  // Bottom-layer outlines. Rows are centred, so odd/even rows interlock.
-  const SHAPES = [
-    'XX/XXXX/XXXXXX/XXXXXX/XXXX/XX',
-    'XX..XX/XXXXXX/XXXX/XXXX/XXXXXX/XX..XX',
-    'XXXXXX/XXXX/XXX/XXX/XXXX/XXXXXX',
-    'XXXXXX/XXXXXX/XX..XX/XX..XX/XX..XX',
-    'XXXXXX/XXXXXX/XXXXX/XXXX/XXX/XX',
-    'XX/XXXX/XXX/XXXXX/XXXX/XXXXXX',
-    'XXXX/XXXXXX/XXXXXX/XX..XX/XX..XX',
-    'XXX/XXXXX/XXXXXX/XXXXX/XXX',
-    'XX/XXXX/XXXX/XXXXX/XXXXXX/XX',
-    'XXXXXX/XXXXXX/XXXX/XXXXXX/XXXXXX',
-    'X.XX.X/XXXXXX/XXXXXX/XXXX/XX',
-    'XX.XX/XXXXX/XXX/XXXXX/XX.XX',
-    'XXX/XXXXX/XXXXXXX/XXXXXXX/XXXXXXX/XXXXX/XXX',
-    'XX...XX/XXX.XXX/XXXXXXX/XXXXX/XXXXXXX/XXX.XXX/XX...XX',
-    'XXXXXXX/XXXXXX/XXXX/XXX/XXXX/XXXXXX/XXXXXXX',
-    'XXXXXXX/XXXXXXX/XXXXXXX/XX...XX/XX...XX/XXX.XXX/XXX.XXX',
-    'XXXXX/XXXXXXX/XXXXXXX/XXXXXX/XXXXX/XXXX/XXX',
-    'XXX/XXXXX/XXXX/XXXXXX/XXXXX/XXXXXXX/XXXXXXX',
-    'XXXXX/XXXXXXX/XXXXXXX/XXXXXXX/XX.X.XX/XX.X.XX/XX.X.XX',
-    'XXX/XXXXXX/XXXXXXX/XXXXXXX/XXXXXXX/XXXXXX/XXX',
-    'XXX/XXXX/XXXXX/XXXXX/XXXXXX/XXXXXXX/XXXXXXX/XX',
-    'XXXXXXX/XXXXXXX/XXXXX/XXXXX/XXXXX/XXXXXXX/XXXXXXX',
-    'X.XXX.X/XXXXXXX/XXXXXXX/XXXXXXX/XXXXX/XXXX/XXX',
-    'XXX.XXX/XXXXXXX/XXXXX/XXXX/XXXXX/XXXXXXX/XXX.XXX',
-    'XX...XX/XXX.XXX/XXXXXXX/XXXXXXX/XXXXXXX/XXXXXX/XXXXX',
-    'XXXXXXX/XXXXXXX/XXX.XXX/XX...XX/XXX.XXX/XXXXXXX/XXXXXXX',
-  ];
-  const MIN = 50, MAX = 56, LAYERS = 4;
-  // Designs used per pair. Below 1, some designs appear four times, so which
-  // two you match matters.
-  const VARIETY = 0.7;
-
-  // rows: Map(y -> [[start,end], ...]) of filled spans
-  function spansOf(tiles) {
-    const rows = new Map();
-    for (const t of tiles) (rows.get(t.y) || rows.set(t.y, []).get(t.y)).push(t.x);
-    for (const [y, xs] of rows) {
-      xs.sort((a, b) => a - b);
-      const spans = [];
-      for (const x of xs) {
-        const last = spans[spans.length - 1];
-        if (last && last[1] === x) last[1] = x + T;
-        else spans.push([x, x + T]);
+  // ---- expand the card into every concrete hand ----
+  const LINES = [];
+  CARD.forEach(sec => sec.hands.forEach(x => LINES.push({ ...x, section: sec })));
+  const PATTERNS = [];
+  LINES.forEach((line, li) => {
+    const seen = new Set();
+    const digits = (line.h.match(/[1-9]/g) || [1]).map(Number);
+    const top = line.slide ? 9 - Math.max(...digits) : 0;
+    for (const suits of ['cbd', 'cdb', 'bcd', 'bdc', 'dcb', 'dbc']) for (let up = 0; up <= top; up++) {
+      const groups = [];
+      for (const word of line.h.split(' ')) {
+        const m = /^([0-9FNEWSD]+)([abc]?)$/.exec(word), suit = suits['abc'.indexOf(m[2])];
+        const tile = ch => ch === 'F' ? 'F' : ch === '0' ? 'gW' : 'NEWS'.includes(ch) ? 'w' + ch : ch === 'D' ? DRAGON[suit] : suit + (+ch + up);
+        const same = [...m[1]].every(ch => ch === m[1][0]);
+        if (same) groups.push([ID[tile(m[1][0])], m[1].length]);
+        else for (const ch of m[1]) groups.push([ID[tile(ch)], 1]);
       }
-      rows.set(y, spans);
+      const key = groups.map(g => g.join()).sort().join(';');
+      if (seen.has(key)) continue;
+      seen.add(key);
+      PATTERNS.push({ line: li, closed: !!line.closed, groups, need: compact(groups) });
     }
-    return rows;
+  });
+  // per tile: how many must be natural (singles, pairs) and how many may be jokers (3 or more)
+  function compact(groups) {
+    const m = new Map();
+    for (const [t, n] of groups) {
+      const e = m.get(t) || m.set(t, [t, 0, 0]).get(t);
+      e[n < 3 ? 1 : 2] += n;
+    }
+    return [...m.values()];
   }
-  function intersect(a, b) {
+
+  // ---- evaluation ----
+  const count = tiles => { const c = new Array(TYPES.length).fill(0); for (const t of tiles) c[t]++; return c; };
+  // Groups still to be filled after laying the exposures onto a pattern, or null if they don't fit.
+  function remaining(p, exps) {
+    if (!exps.length) return p.need;
+    if (p.closed) return null;
+    const left = p.groups.slice();
+    for (const e of exps) {
+      const i = left.findIndex(g => g[0] === e.t && g[1] === e.tiles.length);
+      if (i < 0) return null;
+      left.splice(i, 1);
+    }
+    return compact(left);
+  }
+  // unseen[t]: copies this player cannot see. Returns how much each tile matters, and the closest hands.
+  function evaluate(hand, exps, unseen, wantTop) {
+    const c = count(hand), jokers = c[J], use = new Array(TYPES.length).fill(0);
+    let total = 0, best = 99; const top = [];
+    for (const p of PATTERNS) {
+      const need = remaining(p, exps);
+      if (!need) continue;
+      let small = 0, big = 0, luck = 1;
+      for (const [t, s, b] of need) {
+        const us = Math.min(c[t], s), ub = Math.min(c[t] - us, b), ms = s - us, mb = b - ub;
+        small += ms; big += mb;
+        if (ms) luck *= unseen[t] < ms ? 0 : 0.35 + 0.65 * Math.min(1, unseen[t] / (ms * 3));
+        if (mb) luck *= 0.45 + 0.55 * Math.min(1, unseen[t] / mb);
+      }
+      if (!luck) continue;
+      const away = small + Math.max(0, big - jokers);
+      if (away < best) best = away;
+      const w = Math.pow(5, -away) * Math.pow(0.7, small) * luck * (p.closed ? 0.6 : 1);
+      total += w;
+      for (const [t, s, b] of need) if (c[t] && c[t] <= s + b) use[t] += w;
+      if (wantTop) top.push({ p, away, w });
+    }
+    if (total) for (let i = 0; i < use.length; i++) use[i] /= total;
+    use[J] = 1;
+    top.sort((a, b) => a.away - b.away || b.w - a.w);
+    return { best, use, total, top };
+  }
+  function winning(hand, exps) {
+    if (hand.length + exps.reduce((s, e) => s + e.tiles.length, 0) !== 14) return null;
+    const c = count(hand);
+    let win = null;
+    for (const p of PATTERNS) {
+      const need = remaining(p, exps);
+      if (!need) continue;
+      let small = 0, big = 0;
+      for (const [t, s, b] of need) { const us = Math.min(c[t], s); small += s - us; big += b - Math.min(c[t] - us, b); }
+      if (!small && big <= c[J] && (!win || LINES[p.line].v > LINES[win.line].v)) win = p;
+    }
+    return win;
+  }
+  function unseenBy(G, seat) {
+    const u = TYPES.map((_, i) => copies(i));
+    const see = t => { u[t]--; };
+    G.hands[seat].forEach(see);
+    G.discards.forEach(d => see(d.t));
+    G.exps.forEach(es => es.forEach(e => e.tiles.forEach(see)));
+    return u;
+  }
+  const judge = (G, seat, wantTop) => evaluate(G.hands[seat], G.exps[seat], unseenBy(G, seat), wantTop);
+
+  // Tiles worth giving up, least useful first. Never a joker unless there is nothing else.
+  function worst(G, seat, n, ev = judge(G, seat)) {
+    const u = unseenBy(G, seat);
+    return G.hands[seat].slice().sort((a, b) => (a === J) - (b === J) || ev.use[a] - ev.use[b] || u[a] - u[b] || a - b).slice(0, n);
+  }
+
+  // ---- a game ----
+  const ORDER = (a, b) => rank(a) - rank(b) || a - b;
+  const rank = t => (t === J ? 0 : t === ID.F ? 1 : 2);
+  const sortHand = h => h.sort(ORDER);
+  const take = (hand, t) => { const i = hand.indexOf(t); if (i < 0) throw Error('missing tile ' + TYPES[t]); hand.splice(i, 1); };
+
+  function newGame(east, rand = Math.random) {
+    const wall = [];
+    TYPES.forEach((_, i) => { for (let k = 0; k < copies(i); k++) wall.push(i); });
+    for (let i = wall.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [wall[i], wall[j]] = [wall[j], wall[i]]; }
+    const hands = [0, 1, 2, 3].map(s => sortHand(wall.splice(0, s === east ? 14 : 13)));
+    return { east, wall, hands, exps: [[], [], [], []], discards: [], turn: east, phase: 'pass', step: 0, fresh: [], last: null, win: null };
+  }
+
+  // The Charleston: right, across, left; then, if you like, left, across, right; then a courtesy pass.
+  const PASSES = [1, 2, 3, 3, 2, 1, 2];
+  const blindOK = step => step === 2 || step === 5;
+  // mine: tiles you pass. Fewer than 3 is allowed on a blind pass (made up from what is
+  // coming to you) and on the courtesy pass.
+  function pass(G, mine) {
+    const off = PASSES[G.step], courtesy = G.step === 6;
+    const out = [0, 1, 2, 3].map(s => (s === 0 ? mine.slice() : courtesy ? (s === 2 ? worst(G, s, mine.length) : []) : worst(G, s, 3)));
+    // a bot must keep its jokers
+    out.forEach((o, s) => { if (o.includes(J)) throw Error('joker passed by ' + s); o.forEach(t => take(G.hands[s], t)); });
+    const from = (4 - off) % 4;
+    if (blindOK(G.step)) while (out[0].length < 3) out[0].push(out[from].splice(0, 1)[0]);
+    out.forEach((o, s) => G.hands[(s + off) % 4].push(...o));
+    G.fresh = out[from].slice();
+    G.hands.forEach(sortHand);
+    G.step++;
+    if (G.step === 3) G.phase = 'more';
+    else if (G.step === 7) G.phase = 'discard';
+  }
+  function moreCharleston(G, yes) { G.phase = 'pass'; if (!yes) G.step = 6; }
+
+  function draw(G) {
+    if (!G.wall.length) { G.phase = 'over'; return; }
+    const t = G.wall.shift();
+    G.hands[G.turn].push(t);
+    sortHand(G.hands[G.turn]);
+    G.fresh = G.turn === 0 ? [t] : [];
+    G.phase = 'discard';
+  }
+  // Exposed jokers that this player could swap for the real tile.
+  function swaps(G, seat) {
     const out = [];
-    for (const [s, e] of a) for (const [s2, e2] of b) {
-      const lo = Math.max(s, s2), hi = Math.min(e, e2);
-      if (hi - lo >= T) out.push([lo, hi]);
+    G.exps.forEach((es, s) => es.forEach((e, i) => { if (e.tiles.includes(J) && G.hands[seat].includes(e.t)) out.push([s, i]); }));
+    return out;
+  }
+  function swap(G, seat, s, i) {
+    const e = G.exps[s][i];
+    take(G.hands[seat], e.t);
+    e.tiles[e.tiles.indexOf(J)] = e.t;
+    G.hands[seat].push(J);
+    sortHand(G.hands[seat]);
+    if (seat === 0) G.fresh = [J];
+  }
+  function discard(G, t) {
+    take(G.hands[G.turn], t);
+    G.last = { t, by: G.turn };
+    G.discards.push(G.last);
+    if (G.turn === 0) G.fresh = [];
+    G.phase = 'claim';
+  }
+
+  // Ways a player may call the last discard: sizes that fit the card with what they already show.
+  function calls(G, seat) {
+    const { t, by } = G.last, hand = G.hands[seat];
+    if (by === seat || t === J) return [];
+    const c = count(hand), u = unseenBy(G, seat), out = [];
+    for (let n = 3; n <= 6; n++) {
+      if (c[t] + c[J] < n - 1) break;
+      const tiles = [t];
+      for (let k = 0; k < n - 1; k++) tiles.push(k < c[t] ? t : J);
+      const rest = hand.slice();
+      tiles.slice(1).forEach(x => take(rest, x));
+      const ev = evaluate(rest, G.exps[seat].concat({ t, tiles }), u);
+      if (ev.best < 99) out.push({ n, tiles, away: ev.best, total: ev.total, naturals: c[t] });
     }
     return out;
   }
-
-  function nextLayer(r, below, z, cx, cy) {
-    const rows = spansOf(below);
-    const ys = [...rows.keys()].sort((a, b) => a - b);
-    const half = r() < 0.4;                 // sit across two rows, or directly on one
-    const inset = pick(r, [0, 2, 2, 4]);    // how far to step in from the edge
-    const style = pick(r, ['full', 'full', 'full', 'split', 'diamond', 'bands']);
-    let out = [];
-    ys.forEach((y, i) => {
-      let spans = rows.get(y), yy = y;
-      if (half) {
-        if (ys[i + 1] !== y + T) return;
-        spans = intersect(spans, rows.get(y + T));
-        yy = y + T / 2;
-      }
-      for (const [s, e] of spans) {
-        const n = Math.floor((e - s - 2 * inset) / T);
-        if (n < 1) continue;
-        const start = (s + e - n * T) / 2;
-        for (let k = 0; k < n; k++) out.push({ x: start + k * T, y: yy, z });
-      }
-    });
-    const maxY = Math.max(1, ...out.map(t => Math.abs(t.y - cy)));
-    const maxX = Math.max(1, ...out.map(t => Math.abs(t.x - cx)));
-    if (maxY > 6 && r() < 0.7) out = out.filter(t => Math.abs(t.y - cy) < maxY);
-    if (style === 'split') out = out.filter(t => Math.abs(t.x - cx) >= T);
-    if (style === 'bands') out = out.filter(t => Math.round(Math.abs(t.y - cy) / T) % 2 === 0);
-    if (style === 'diamond') out = out.filter(t => Math.abs(t.x - cx) / maxX + Math.abs(t.y - cy) / maxY <= 1.05);
-    return out;
+  const canWinOn = (G, seat) => G.last.by !== seat && G.last.t !== J && winning(G.hands[seat].concat(G.last.t), G.exps[seat]);
+  function botCall(G, seat) {
+    const now = judge(G, seat);
+    if (now.best > 5) return null;
+    return calls(G, seat).filter(o => o.away < now.best && o.total > now.total * 1.5).sort((a, b) => b.total - a.total)[0] || null;
+  }
+  // What you get asked about: any legal call with a pair, or with one tile and a joker if it helps.
+  function yourCalls(G) {
+    const now = judge(G, 0).best;
+    return calls(G, 0).filter(o => o.naturals >= 2 || (o.naturals === 1 && o.away <= now));
   }
 
-  function buildLayout(r) {
-    for (;;) {
-      const rows = pick(r, SHAPES).split('/');
-      const W = Math.max(...rows.map(s => s.length));
-      const cx = (W * T - T) / 2, cy = (rows.length * T - T) / 2;
-      let layer = [];
-      rows.forEach((row, y) => [...row].forEach((c, i) => {
-        if (c === 'X') layer.push({ x: ((W - row.length) * T) / 2 + i * T, y: y * T, z: 0 });
-      }));
-      let tiles = layer.slice();
-      for (let z = 1; z < LAYERS && tiles.length < MAX; z++) {
-        layer = nextLayer(r, layer, z, cx, cy);
-        if (!layer.length) break;
-        const room = MAX - tiles.length;
-        if (layer.length > room) {
-          // Trim mirrored pairs from the outside in, so the board stays symmetrical.
-          const d = t => Math.abs(t.x - cx) * 1.01 + Math.abs(t.y - cy) * 1.3 + (t.y > cy ? 0.1 : 0);
-          layer.sort((a, b) => d(a) - d(b));
-          layer = layer.slice(0, room);
-          const has = new Set(layer.map(t => t.x + ',' + t.y));
-          layer = layer.filter(t => has.has(2 * cx - t.x + ',' + t.y));
-        }
-        tiles = tiles.concat(layer);
-      }
-      if (tiles.length % 2) {
-        const covered = t => tiles.some(o => o.z === t.z + 1 && Math.abs(o.x - t.x) < T && Math.abs(o.y - t.y) < T);
-        const mid = tiles.filter(t => t.x === cx && !covered(t)).sort((a, b) => b.z - a.z)[0];
-        if (!mid) continue;
-        tiles.splice(tiles.indexOf(mid), 1);
-      }
-      if (tiles.length < MIN || tiles.length > MAX) continue;
-      if (!peel(tiles, r)) continue;
-      return tiles;
+  // Who takes the discard? Mahjong beats an exposure; ties go to the next player in turn.
+  // Returns { ask } if it depends on you, otherwise applies the result.
+  function settle(G, you) {
+    const order = [1, 2, 3].map(k => (G.last.by + k) % 4);
+    for (const s of order) if (canWinOn(G, s)) {
+      if (s === 0) { if (!you) return { ask: { win: true, calls: yourCalls(G) } }; if (you.win) return finish(G, 0, true); }
+      else return finish(G, s, true);
     }
-  }
-
-  // For each tile, who sits on it, and who touches it left and right.
-  function neighbours(tiles) {
-    return tiles.map(t => {
-      const n = { up: [], left: [], right: [] };
-      tiles.forEach((o, j) => {
-        if (Math.abs(o.y - t.y) >= T) return;
-        if (o.z > t.z && Math.abs(o.x - t.x) < T) n.up.push(j);
-        else if (o.z === t.z && o.x === t.x - T) n.left.push(j);
-        else if (o.z === t.z && o.x === t.x + T) n.right.push(j);
-      });
-      return n;
-    });
-  }
-  const isFree = (nb, alive, i) => {
-    const n = nb[i];
-    return !n.up.some(j => alive[j]) && !(n.left.some(j => alive[j]) && n.right.some(j => alive[j]));
-  };
-  function freeList(nb, alive) {
-    const out = [];
-    for (let i = 0; i < nb.length; i++) if (alive[i] && isFree(nb, alive, i)) out.push(i);
-    return out;
-  }
-
-  // Take the whole board apart two free tiles at a time. Faces dealt along this
-  // order are guaranteed to be solvable. Returns null if the shape can't be cleared.
-  function peel(tiles, r) {
-    const nb = neighbours(tiles);
-    for (let attempt = 0; attempt < 40; attempt++) {
-      const alive = tiles.map(() => true), order = [];
-      for (;;) {
-        const free = freeList(nb, alive);
-        if (free.length < 2) break;
-        const w = new Map(free.map(i => [i, tiles[i].z * attempt * 0.05 + r()]));
-        free.sort((a, b) => w.get(b) - w.get(a));
-        order.push([free[0], free[1]]);
-        alive[free[0]] = alive[free[1]] = false;
-      }
-      if (order.length * 2 === tiles.length) return order;
+    for (const s of order) {
+      if (s === 0) {
+        if (!you) { const c = yourCalls(G); if (c.length) return { ask: { win: false, calls: c } }; }
+        else if (you.call) return expose(G, 0, you.call);
+      } else { const c = botCall(G, s); if (c) return expose(G, s, c); }
     }
-    return null;
+    G.turn = order[0];
+    G.phase = 'draw';
+    return {};
   }
-
-  // c = characters, b = bamboo, d = dots, winds, dragons, f = flowers, s = seasons
-  const SUITS = [];
-  for (const s of 'cbd') for (let i = 1; i <= 9; i++) SUITS.push(s + i);
-  SUITS.push('wE', 'wS', 'wW', 'wN', 'gR', 'gG', 'gW');
-  const keyOf = f => (f[0] === 'f' || f[0] === 's' ? f[0] : f);
-  const matches = (a, b) => keyOf(a) === keyOf(b);
-
-  function dealFaces(pairs, r) {
-    const keys = shuffle(r, SUITS.concat('f', 's'));
-    const n = Math.min(keys.length, Math.max(Math.ceil(pairs / 2), Math.ceil(pairs * VARIETY)));
-    const use = keys.slice(0, n), out = [];
-    for (let i = 0; i < pairs; i++) {
-      const k = use[i % n];
-      out.push(k.length === 1 ? k + (1 + Math.floor(r() * 4)) : k);
-    }
-    return shuffle(r, out);
+  function expose(G, seat, call) {
+    call.tiles.slice(1).forEach(x => take(G.hands[seat], x));
+    G.exps[seat].push({ t: G.last.t, tiles: call.tiles.slice() });
+    G.discards.pop();
+    G.turn = seat;
+    G.fresh = [];
+    G.phase = 'discard';
+    return { exposed: seat };
   }
-
-  function newBoard(level) {
-    const r = rng(level * 7919);
-    for (let i = 0; i < 20; i++) r();
-    const tiles = buildLayout(r);
-    const order = peel(tiles, r) || peel(tiles, r);
-    const faces = dealFaces(order.length, r);
-    order.forEach(([a, b], i) => { tiles[a].f = tiles[b].f = faces[i]; });
-    tiles.forEach(t => { t.on = true; });
-    return { tiles, order };
+  function finish(G, seat, onDiscard) {
+    if (onDiscard) { G.hands[seat].push(G.last.t); G.discards.pop(); sortHand(G.hands[seat]); }
+    const p = winning(G.hands[seat], G.exps[seat]);
+    if (!p) throw Error('not a mahjong');
+    G.win = { seat, line: p.line, groups: p.groups, from: onDiscard ? G.last.by : null };
+    G.phase = 'over';
+    return { won: seat };
   }
-
-  // Re-deal what's left so that it can definitely be finished.
-  function reshuffle(level, tiles, r) {
-    const left = tiles.filter(t => t.on);
-    const byKey = {};
-    left.forEach(t => (byKey[keyOf(t.f)] = byKey[keyOf(t.f)] || []).push(t.f));
-    const pairs = [];
-    for (const k in byKey) {
-      byKey[k].sort();
-      for (let i = 0; i < byKey[k].length; i += 2) pairs.push([byKey[k][i], byKey[k][i + 1]]);
-    }
-    shuffle(r, pairs);
-    let spots = left.map(({ x, y, z }) => ({ x, y, z }));
-    let order = peel(spots, r);
-    if (!order) {
-      // What's left is a dead shape (e.g. one tile on top of its match), so
-      // lay the tiles out afresh on part of the original board.
-      const full = newBoard(level);
-      const last = full.order.slice(-pairs.length).flat();
-      spots = last.map(i => { const { x, y, z } = full.tiles[i]; return { x, y, z }; });
-      order = spots.map((_, i) => i).filter(i => i % 2 === 0).map(i => [i, i + 1]);
-    }
-    order.forEach(([a, b], i) => { spots[a].f = pairs[i][0]; spots[b].f = pairs[i][1]; });
-    spots.forEach(t => { t.on = true; });
-    return spots;
-  }
-
-  function freePairs(tiles, nb, alive) {
-    const free = freeList(nb, alive), out = [];
-    for (let i = 0; i < free.length; i++)
-      for (let j = i + 1; j < free.length; j++)
-        if (matches(tiles[free[i]].f, tiles[free[j]].f)) out.push([free[i], free[j]]);
-    return out;
-  }
-
-  // Look for a pair that leads to a full win; otherwise return any open pair.
-  function hint(tiles, ms = 60) {
-    const nb = neighbours(tiles), start = tiles.map(t => t.on);
-    const first = freePairs(tiles, nb, start);
-    if (!first.length) return null;
-    const end = Date.now() + ms;
-    let left0 = start.filter(Boolean).length;
-    do {
-      const alive = start.slice();
-      let left = left0, opening = null;
-      for (;;) {
-        const p = freePairs(tiles, nb, alive);
-        if (!p.length) break;
-        const m = p[Math.floor(Math.random() * p.length)];
-        opening = opening || m;
-        alive[m[0]] = alive[m[1]] = false;
-        left -= 2;
-      }
-      if (!left) return { pair: opening, winning: true };
-    } while (Date.now() < end);
-    return { pair: first[Math.floor(Math.random() * first.length)], winning: false };
+  // A computer player's turn, after drawing or calling.
+  function botTurn(G, rand = Math.random) {
+    const s = G.turn;
+    let sw;
+    while ((sw = swaps(G, s)[0])) swap(G, s, ...sw);
+    if (winning(G.hands[s], G.exps[s])) return finish(G, s, false);
+    // Friendly opponents: now and then they throw something they could have used.
+    const w = worst(G, s, 3).filter(t => t !== J || G.hands[s].every(x => x === J));
+    discard(G, w[rand() < 0.18 ? Math.floor(rand() * w.length) : 0]);
+    return {};
   }
 
   // ---- coach ----
-  // Fraction of random games won from a position: a fair measure of how good it is.
-  function winRate(nb, keys, start, games, r) {
-    const n = keys.length, nKeys = Math.max(...keys) + 1;
-    const free0 = start.map((on, i) => (on && isFree(nb, start, i) ? 1 : 0));
-    const total = start.filter(Boolean).length;
-    let wins = 0;
-    for (let g = 0; g < games; g++) {
-      const alive = start.slice(), free = free0.slice(), count = new Array(nKeys).fill(0);
-      for (let i = 0; i < n; i++) if (free[i]) count[keys[i]]++;
-      const drop = i => {
-        alive[i] = false; free[i] = 0; count[keys[i]]--;
-        for (const j of nb[i].touch) if (alive[j] && !free[j] && isFree(nb, alive, j)) { free[j] = 1; count[keys[j]]++; }
-      };
-      let left = total;
-      while (left) {
-        let ways = 0;
-        for (let k = 0; k < nKeys; k++) ways += (count[k] * (count[k] - 1)) / 2;
-        if (!ways) break;
-        let x = r() * ways, k = 0;
-        for (; k < nKeys; k++) { x -= (count[k] * (count[k] - 1)) / 2; if (x < 0) break; }
-        const c = [];
-        for (let i = 0; i < n; i++) if (free[i] && keys[i] === k) c.push(i);
-        shuffle(r, c);
-        drop(c[0]); drop(c[1]);
-        left -= 2;
-      }
-      if (!left) wins++;
+  // Called with the game as it was before you gave up these tiles. Speaks up only when one of
+  // them clearly mattered and another tile clearly did not.
+  function coach(G, gone) {
+    const ev = judge(G, 0, true), hand = G.hands[0];
+    if (!ev.top.length) return null;
+    const left = hand.slice();
+    gone.forEach(t => take(left, t));
+    const spare = left.filter(t => t !== J && ev.use[t] < 0.06).sort((a, b) => ev.use[a] - ev.use[b])[0];
+    if (spare === undefined) return null;
+    if (gone.includes(J)) return { why: 'joker', gone: J, spare, goal: goal(G, ev) };
+    const bad = gone.slice().sort((a, b) => ev.use[b] - ev.use[a])[0];
+    if (ev.use[bad] < 0.5) return null;
+    const g = goal(G, ev, bad);
+    return g ? { why: 'needed', gone: bad, spare, goal: g } : null;
+  }
+  // The closest hand (optionally one that needs `tile`), marked with what you have.
+  function goal(G, ev, tile) {
+    const c = count(G.hands[0]);
+    const x = ev.top.find(e => tile === undefined || (e.away <= ev.best && remaining(e.p, G.exps[0]).some(([t, s, b]) => t === tile && c[t] <= s + b)));
+    return x ? layOut(G, x) : null;
+  }
+  function layOut(G, { p, away }) {
+    const c = count(G.hands[0]), used = G.exps[0].slice();
+    const groups = p.groups.map(([t, n]) => ({ t, n, have: 0 }));
+    for (const e of used) { const g = groups.find(q => q.t === e.t && q.n === e.tiles.length && !q.have); g.have = g.n; g.shown = true; }
+    // naturals go to singles and pairs first, since jokers can't
+    for (const g of groups.slice().sort((a, b) => (a.n >= 3) - (b.n >= 3))) if (!g.shown) { g.have = Math.min(c[g.t], g.n); c[g.t] -= g.have; }
+    let jokers = c[J];
+    for (const g of groups.slice().sort((a, b) => a.n - a.have - (b.n - b.have))) if (g.n >= 3) { g.jokers = Math.min(jokers, g.n - g.have); jokers -= g.jokers; }
+    return { away, line: p.line, groups };
+  }
+  function closest(G, n) {
+    const out = [], seen = new Set();
+    for (const e of judge(G, 0, true).top) {
+      if (seen.has(e.p.line)) continue;
+      seen.add(e.p.line);
+      out.push(layOut(G, e));
+      if (out.length === n) break;
     }
-    return wins / games;
+    return out;
   }
 
-  // Judge a move. `tiles` is the board before it. Returns null unless another pair
-  // was clearly better, in which case it says which, and the plainest true reason.
-  function coach(tiles, pair, r = Math.random) {
-    const nb = neighbours(tiles), alive = tiles.map(t => t.on);
-    nb.forEach(n => { n.touch = [...n.left, ...n.right]; });
-    nb.forEach((n, i) => n.up.forEach(j => nb[j].touch.push(i)));
-    const ids = {}, keys = tiles.map(t => { const k = keyOf(t.f); return k in ids ? ids[k] : (ids[k] = Object.keys(ids).length); });
-    const after = p => alive.map((on, i) => on && !p.includes(i));
-    const same = p => p.includes(pair[0]) && p.includes(pair[1]);
-    const others = freePairs(tiles, nb, alive).filter(p => !same(p));
-    if (!others.length) return null;
-    const mine = winRate(nb, keys, after(pair), 60, r);
-    if (mine > 0.85) return null;
-    let better = null, top = -1;
-    for (const p of others) {
-      const w = winRate(nb, keys, after(p), 40, r);
-      if (w > top) { top = w; better = p; }
-    }
-    if (top - mine < 0.15) return null;
-    // Fresh games for the finalists, so a lucky first sample can't cause a false tip.
-    const a = winRate(nb, keys, after(pair), 250, r), b = winRate(nb, keys, after(better), 250, r);
-    if (b - a < 0.2) return null;
-
-    const k = keys[pair[0]], opened = p => {
-      const al = after(p);
-      return al.filter((on, i) => on && !isFree(nb, alive, i) && isFree(nb, al, i)).length;
-    };
-    const rest = tiles.map((_, i) => i).filter(i => alive[i] && keys[i] === k && !pair.includes(i));
-    const above = (hi, lo) => nb[lo].up.some(j => alive[j] && !pair.includes(j) && (j === hi || above(hi, j)));
-    const high = p => Math.max(tiles[p[0]].z, tiles[p[1]].z);
-    const sameKind = keys[better[0]] === k;
-    const kind = alive.filter((on, i) => on && keys[i] === keys[better[0]]).length;
-    const opens = [opened(better), opened(pair)];
-    // blocked tiles that these two sit on or stand beside
-    const holds = p => new Set(p.flatMap(i => nb[i].touch).filter(j => alive[j] && !isFree(nb, alive, j))).size;
-    const held = [holds(better), holds(pair)];
-    let why = 'odds';
-    if (rest.length === 2 && (above(rest[0], rest[1]) || above(rest[1], rest[0]))) why = 'trap';
-    else if (opens[0] > opens[1]) why = 'opens';
-    else if (high(better) > high(pair)) why = 'tall';
-    else if (kind === 2) why = 'safe';
-    else if (held[0] > held[1]) why = 'holds';
-    return { better, why, opens, held, sameKind, choices: tiles.filter((t, i) => alive[i] && keys[i] === k && isFree(nb, alive, i)).length, odds: [b, a] };
-  }
-
-  root.Engine = { T, rng, newBoard, reshuffle, neighbours, isFree, freePairs, matches, keyOf, hint, coach };
+  root.Engine = { TYPES, ID, J, LINES, PATTERNS, PASSES, blindOK, copies, newGame, pass, moreCharleston, draw, swaps, swap, discard, calls, yourCalls, settle, finish, botTurn, winning, judge, worst, coach, closest };
   if (typeof module !== 'undefined') module.exports = root.Engine;
 })(typeof window !== 'undefined' ? window : globalThis);

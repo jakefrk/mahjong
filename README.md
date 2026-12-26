@@ -1,10 +1,10 @@
 # Mahjong
 
-An ad-free mahjong tile-matching game for iPhone. Plain HTML, CSS and JavaScript with no build step.
+Ad-free American Mahjong for iPhone: you against three computer players. Plain HTML, CSS and JavaScript with no build step.
 
-- `engine.js` generates the boards and holds the rules. Every board can be won.
-- `coach.js` spots weak moves, and `tips.js` words the advice in English and Polish.
-- `faces.js` draws the tiles. `app.js` runs the game. `sw.js` makes it work offline.
-- `test.js` checks the boards and `test-coach.js` checks the tips. How to run each is at the top of the file.
+- `card.js` is the card. The hands are original, not the National Mah Jongg League's. Edit it to change the hands.
+- `engine.js` holds the rules, the computer players and the coach. `faces.js` draws the tiles.
+- `app.js` runs the table. `sw.js` makes it work offline.
+- `test.js` plays full games and checks the rules; how to run it is at the top of the file.
 
 Pushing to `main` updates the live site.
