@@ -7,4 +7,4 @@ Ad-free American Mahjong for iPhone: you against three computer players. Plain H
 - `app.js` runs the table. `sw.js` makes it work offline.
 - `test.js` plays full games and checks the rules; how to run it is at the top of the file.
 
-Pushing to `main` updates the live site.
+To update the live site, run `./stamp.sh`, commit, and push to `main`.
