@@ -32,23 +32,29 @@
       fitPool();
     }
 
-    const fresh = G.fresh.slice();
+    if (!drag) hand();
+    bar();
+  }
+  function hand() {
+    const fresh = new Set();
+    G.fresh.forEach(t => {
+      for (let k = G.hands[0].length - 1; k >= 0; k--) if (G.hands[0][k] === t && !fresh.has(k)) { fresh.add(k); break; }
+    });
     $('hand').innerHTML = '';
     G.hands[0].forEach((t, i) => {
-      const b = document.createElement('button'), f = fresh.indexOf(t);
-      if (f >= 0) fresh.splice(f, 1);
-      b.className = 'tile' + (sel.includes(i) ? ' sel' : '') + (f >= 0 ? ' fresh' : '') + (hinted.includes(i) ? ' hinted' : '');
+      const b = document.createElement('button');
+      b.className = 'tile' + (sel.includes(i) ? ' sel' : '') + (fresh.has(i) ? ' fresh' : '') + (hinted.includes(i) ? ' hinted' : '');
       b.innerHTML = F.svg(E.TYPES[t]);
       b.setAttribute('aria-label', name(t));
       b.setAttribute('aria-pressed', sel.includes(i));
       b.onclick = () => tap(i);
+      b.onpointerdown = e => grab(e, i);
       $('hand').append(b);
     });
-    bar();
   }
   function fitPool() {
     const n = G.discards.length, box = $('pool'), W = box.clientWidth - 12, H = box.clientHeight - 12;
-    let w = 46;
+    let w = innerWidth >= 700 ? 66 : 46;
     while (w > 14 && Math.ceil(n / Math.floor((W + 4) / (w + 4))) * (w * 1.3 + 4) > H) w--;
     box.style.setProperty('--w', w + 'px');
     box.style.setProperty('--h', w * 1.3 + 'px');
@@ -83,6 +89,55 @@
     });
   }
 
+  // ---- moving tiles around ----
+  let drag = null;
+  function grab(e, i) {
+    if (drag || e.button) return;
+    const els = [...$('hand').children], spots = els.map(x => ({ x: x.offsetLeft, y: x.offsetTop }));
+    drag = { id: e.pointerId, from: i, to: i, els, spots, x: e.clientX, y: e.clientY, moving: false };
+  }
+  addEventListener('pointermove', e => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const { from, els, spots } = drag, dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    if (!drag.moving) {
+      if (Math.hypot(dx, dy) < 9) return;
+      drag.moving = true;
+      G.manual = true;
+      els[from].classList.add('held');
+    }
+    const cx = spots[from].x + dx, cy = spots[from].y + dy;
+    let near = Infinity;
+    spots.forEach((s, k) => { const d = Math.hypot(s.x - cx, (s.y - cy) * 1.2); if (d < near) { near = d; drag.to = k; } });
+    els.forEach((el, k) => {
+      if (k === from) { el.style.transform = `translate(${dx}px,${dy}px) scale(1.08)`; return; }
+      const slot = k > from && k <= drag.to ? k - 1 : k < from && k >= drag.to ? k + 1 : k;
+      el.style.transform = slot === k ? '' : `translate(${spots[slot].x - spots[k].x}px,${spots[slot].y - spots[k].y}px)`;
+    });
+  });
+  function drop(e) {
+    if (!drag || e.pointerId !== drag.id) return;
+    const { from, to, els, moving } = drag;
+    drag = null;
+    if (!moving) return;   // a tap; the click handler takes it from here
+    const order = els.map((_, k) => k);
+    order.splice(e.type === 'pointerup' ? to : from, 0, ...order.splice(from, 1));
+    // a tile drawn while she was dragging is waiting at the end
+    for (let k = els.length; k < G.hands[0].length; k++) order.push(k);
+    G.hands[0] = order.map(k => G.hands[0][k]);
+    sel = sel.map(k => order.indexOf(k));
+    hinted = hinted.map(k => order.indexOf(k));
+    sound('tap');
+    save();
+    render();
+  }
+  addEventListener('pointerup', drop);
+  addEventListener('pointercancel', drop);
+  // Give up the exact tiles she picked, not just matching ones, so her order holds.
+  function front(picked) {
+    const h = G.hands[0];
+    G.hands[0] = picked.map(k => h[k]).concat(h.filter((_, k) => !picked.includes(k)));
+  }
+
   // ---- your moves ----
   function tap(i) {
     if (tip) closeTip(true);
@@ -110,8 +165,8 @@
     if (advice) showAdvice(advice, before);
     else go();
   }
-  const doPass = () => { const t = sel.map(i => G.hands[0][i]); sound('shuffle'); commit(t, () => E.pass(G, t)); };
-  const doDiscard = () => { const t = G.hands[0][sel[0]]; sound('place'); commit([t], () => E.discard(G, t)); };
+  const doPass = () => { const p = sel, t = p.map(i => G.hands[0][i]); sound('shuffle'); commit(t, () => { front(p); E.pass(G, t); }); };
+  const doDiscard = () => { const p = sel, t = G.hands[0][p[0]]; sound('place'); commit([t], () => { front(p); E.discard(G, t); }); };
   function more(yes) { E.moreCharleston(G, yes); sound('tap'); go(); }
   function answer(a) { ask = null; E.settle(G, a); sound(a.call ? 'call' : 'tap'); go(); }
   function doSwap(s, i) { E.swap(G, 0, s, i); sel = []; hinted = []; sound('call'); go(); }
@@ -152,6 +207,9 @@
   // ---- hints, coaching and the card ----
   const goalHTML = g => `<div class="goal">${g.groups.map(q => `<div class="set">${Array.from({ length: q.n }, (_, k) =>
     k < q.have ? tile(q.t) : k < q.have + (q.jokers || 0) ? tile(J) : tile(q.t, 'need')).join('')}</div>`).join('')}</div>`;
+  // Where a hand lives on the card, written with her actual numbers.
+  const where = g => `<p class="where">${E.LINES[g.line].section.name}: <span class="nota">${notation(g.text)}</span></p>`;
+  const onCard = g => ['Show on card', () => { closeTip(false); resume(); card(g); }, 'quiet'];
   const away = n => (n === 0 ? 'Ready' : n === 1 ? '1 tile away' : n + ' tiles away');
   function showTip(html, buttons) {
     tip = true;
@@ -178,7 +236,7 @@
     const pl = a.why === 'joker'
       ? `Jokery warto trzymać. Joker zastępuje dowolną kostkę w grupie 3 lub więcej. Lepiej oddać: ${polish(a.spare)}.`
       : `Ta kostka była potrzebna: ${polish(a.gone)}. Pasuje do tego układu, jednego z najbliższych (brakuje kostek: ${n}). Lepiej oddać: ${polish(a.spare)}.`;
-    showTip(`${goalHTML(a.goal)}<p>${en}</p><p lang="pl">${pl}</p>`, [
+    showTip(`${where(a.goal)}${goalHTML(a.goal)}<p>${en}</p><p lang="pl">${pl}</p>`, [
       ['Take back · Cofnij', () => {
         G = JSON.parse(before);
         hinted = [G.hands[0].indexOf(a.spare)];
@@ -199,23 +257,32 @@
       out.forEach(t => { const i = pool.indexOf(t); pool[i] = -1; hinted.push(i); });
       line = `<p>${G.phase === 'pass' ? 'Pass' : 'Throw'}: ${out.map(name).join(', ')}</p><p lang="pl">Oddaj: ${out.map(polish).join(', ')}</p>`;
     }
+    if (ask) {
+      const c = ask.win ? null : E.advise(G, ask.calls);
+      line = ask.win ? '<p><strong>Mahjong!</strong></p>'
+        : c ? `<p><strong>Take it · Weź</strong></p><div class="goal">${set(c.tiles)}</div>`
+        : `<p><strong>Say no · Nie bierz</strong></p><p>It doesn’t bring you closer.</p><p lang="pl">Ta kostka nie przybliża Cię do wygranej.</p>`;
+    }
     clearTimeout(timer);
     render();
-    showTip((g ? `<p><strong>Closest hand: ${away(g.away)}</strong></p>${goalHTML(g)}` : '') + line, [['OK', () => { closeTip(false); resume(); }]]);
+    showTip((g ? `<p><strong>Closest hand: ${away(g.away)}</strong></p>${where(g)}${goalHTML(g)}` : '') + line, [['OK', () => { closeTip(false); resume(); }], ...(g ? [onCard(g)] : [])]);
   }
   // Carry on after a hint without losing the highlighted tiles or a pending question.
   const resume = () => { if (ask) render(); else go(); };
 
   const notation = h => h.split(' ').map(w => /[abc]$/.test(w) ? `<span class="${w.slice(-1)}">${w.slice(0, -1)}</span>` : w).join(' ');
-  function card() {
+  function card(found) {
     const near = G.phase === 'over' ? [] : E.closest(G, 3);
-    $('lines').innerHTML = (near.length ? `<h3>Your closest</h3>${near.map(g => `<p class="key">${away(g.away)}</p>${goalHTML(g)}`).join('')}` : '')
+    $('lines').innerHTML = (near.length ? `<h3>Your closest</h3>${near.map(g => `<p class="key">${away(g.away)}</p>${where(g)}${goalHTML(g)}`).join('')}` : '')
       + `<h3>All hands</h3><p class="key">Each color is a different suit. D is the dragon of that suit. 0 is Soap.</p>`
       + window.CARD.map(sec => `<h3>${sec.name}${sec.pl === sec.name ? '' : ` <small>${sec.pl}</small>`}</h3>` + sec.hands.map(x => {
+        const hit = found && E.LINES[found.line].h === x.h;
         const run = x.slide ? (/[2-9]/.test(x.h) ? 'any run' : 'any number') : '';
-        return `<div class="line"><span class="nota">${notation(x.h)}</span><small>${[run, x.closed ? 'concealed' : ''].filter(Boolean).join('<br>')}</small></div>`;
+        return `<div class="line${hit ? ' hit' : ''}"><span class="nota">${notation(x.h)}</span><small>${[run, x.closed ? 'concealed' : ''].filter(Boolean).join('<br>')}</small></div>${hit ? goalHTML(found) : ''}`;
       }).join('')).join('');
     show('dlg-card');
+    const hit = document.querySelector('.line.hit');
+    if (hit) hit.scrollIntoView({ block: 'center' });
   }
 
   // ---- effects ----
@@ -259,7 +326,8 @@
   const closeAll = () => document.querySelectorAll('dialog[open]').forEach(d => d.close());
   document.querySelectorAll('[data-close]').forEach(b => { b.onclick = closeAll; });
   $('hint').onclick = hint;
-  $('card').onclick = card;
+  $('card').onclick = () => card();
+  $('sort').onclick = () => { closeAll(); G.manual = false; E.sortHand(G.hands[0]); sel = []; hinted = []; save(); render(); };
   $('menu').onclick = () => { $('opt-sound').checked = S.sound; show('dlg-menu'); };
   $('new').onclick = $('again').onclick = () => { closeAll(); start(); };
   $('opt-sound').onchange = e => { S.sound = e.target.checked; save(); sound('tap'); };

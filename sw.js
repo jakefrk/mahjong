@@ -2,7 +2,7 @@
 // index.html is fetched fresh each time (or from the saved copy when offline or slow).
 // Everything it loads carries ?v=VERSION, so a saved copy is always the right one.
 // VERSION is filled in by stamp.sh.
-const VERSION = '730ae224';
+const VERSION = '2c854755';
 const CACHE = 'mahjong-' + VERSION;
 const FILES = ['./', 'manifest.webmanifest', 'icon-180.png', ...['style.css', 'card.js', 'engine.js', 'faces.js', 'app.js'].map(f => `${f}?v=${VERSION}`)];
 self.addEventListener('install', e => {

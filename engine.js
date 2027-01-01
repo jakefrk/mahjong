@@ -30,7 +30,7 @@
       const key = groups.map(g => g.join()).sort().join(';');
       if (seen.has(key)) continue;
       seen.add(key);
-      PATTERNS.push({ line: li, closed: !!line.closed, groups, need: compact(groups) });
+      PATTERNS.push({ line: li, text: line.h.replace(/[1-9]/g, d => +d + up), closed: !!line.closed, groups, need: compact(groups) });
     }
   });
   // per tile: how many must be natural (singles, pairs) and how many may be jokers (3 or more)
@@ -117,6 +117,8 @@
   const ORDER = (a, b) => rank(a) - rank(b) || a - b;
   const rank = t => (t === J ? 0 : t === ID.F ? 1 : 2);
   const sortHand = h => h.sort(ORDER);
+  // Once you have arranged your own tiles, they stay put and new ones arrive at the end.
+  const tidy = (G, seat) => { if (seat || !G.manual) sortHand(G.hands[seat]); };
   const take = (hand, t) => { const i = hand.indexOf(t); if (i < 0) throw Error('missing tile ' + TYPES[t]); hand.splice(i, 1); };
 
   function newGame(east, rand = Math.random) {
@@ -141,7 +143,7 @@
     if (blindOK(G.step)) while (out[0].length < 3) out[0].push(out[from].splice(0, 1)[0]);
     out.forEach((o, s) => G.hands[(s + off) % 4].push(...o));
     G.fresh = out[from].slice();
-    G.hands.forEach(sortHand);
+    G.hands.forEach((_, s) => tidy(G, s));
     G.step++;
     if (G.step === 3) G.phase = 'more';
     else if (G.step === 7) G.phase = 'discard';
@@ -152,7 +154,7 @@
     if (!G.wall.length) { G.phase = 'over'; return; }
     const t = G.wall.shift();
     G.hands[G.turn].push(t);
-    sortHand(G.hands[G.turn]);
+    tidy(G, G.turn);
     G.fresh = G.turn === 0 ? [t] : [];
     G.phase = 'discard';
   }
@@ -167,7 +169,7 @@
     take(G.hands[seat], e.t);
     e.tiles[e.tiles.indexOf(J)] = e.t;
     G.hands[seat].push(J);
-    sortHand(G.hands[seat]);
+    tidy(G, seat);
     if (seat === 0) G.fresh = [J];
   }
   function discard(G, t) {
@@ -234,7 +236,7 @@
     return { exposed: seat };
   }
   function finish(G, seat, onDiscard) {
-    if (onDiscard) { G.hands[seat].push(G.last.t); G.discards.pop(); sortHand(G.hands[seat]); }
+    if (onDiscard) { G.hands[seat].push(G.last.t); G.discards.pop(); tidy(G, seat); }
     const p = winning(G.hands[seat], G.exps[seat]);
     if (!p) throw Error('not a mahjong');
     G.win = { seat, line: p.line, groups: p.groups, from: onDiscard ? G.last.by : null };
@@ -283,7 +285,12 @@
     for (const g of groups.slice().sort((a, b) => (a.n >= 3) - (b.n >= 3))) if (!g.shown) { g.have = Math.min(c[g.t], g.n); c[g.t] -= g.have; }
     let jokers = c[J];
     for (const g of groups.slice().sort((a, b) => a.n - a.have - (b.n - b.have))) if (g.n >= 3) { g.jokers = Math.min(jokers, g.n - g.have); jokers -= g.jokers; }
-    return { away, line: p.line, groups };
+    return { away, line: p.line, text: p.text, groups };
+  }
+  // What to say about a discard you are being asked about: the best call, or null for no.
+  function advise(G, options) {
+    const now = judge(G, 0).best;
+    return options.filter(o => o.away < now).sort((a, b) => a.away - b.away || b.total - a.total)[0] || null;
   }
   function closest(G, n) {
     const out = [], seen = new Set();
@@ -296,6 +303,6 @@
     return out;
   }
 
-  root.Engine = { TYPES, ID, J, LINES, PATTERNS, PASSES, blindOK, copies, newGame, pass, moreCharleston, draw, swaps, swap, discard, calls, yourCalls, settle, finish, botTurn, winning, judge, worst, coach, closest };
+  root.Engine = { TYPES, ID, J, LINES, PATTERNS, PASSES, blindOK, copies, newGame, pass, moreCharleston, draw, swaps, swap, discard, calls, yourCalls, settle, finish, botTurn, winning, judge, worst, coach, closest, advise, sortHand };
   if (typeof module !== 'undefined') module.exports = root.Engine;
 })(typeof window !== 'undefined' ? window : globalThis);
